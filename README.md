@@ -72,7 +72,7 @@ docs/      báo cáo, slide, test case
 - [x] Thiết kế kiến trúc và giao thức
 - [x] Khung dự án, Makefile, framework test
 - [x] Module `common` (linebuf, proto, util, simclock, log, netutil)
-- [ ] Phía thiết bị (đã xong: `session`, `store`, `device` + `server` poll với các lệnh chung; còn `dev_sensor`, `dev_pump`, `dev_fert`, `dev_light`)
+- [ ] Phía thiết bị (đã xong: `session`, `store`, `device` + `server` poll với các lệnh chung, lõi `dev_sensor` mô phỏng đất/chu kỳ đo/lịch sử 256 mẫu; còn tích hợp cảm biến vào giao thức/server, `dev_pump`, `dev_fert`, `dev_light`)
 - [ ] Phía controller (đã xong: `appid`, `garden`, `scan`, `client`; còn menu CLI)
 - [ ] Integration test, test chịu tải
 - [ ] Báo cáo, slide
