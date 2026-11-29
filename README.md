@@ -107,6 +107,6 @@ docs/      báo cáo, slide, test case
 - [x] Khung dự án, Makefile, framework test
 - [x] Module `common` (linebuf, proto, util, simclock, log, netutil)
 - [ ] Phía thiết bị (đã xong: `session`, `store`, `device` + `server` poll, cảm biến `dev_sensor` và bơm `dev_pump` đã tích hợp; còn `dev_fert`, `dev_light`)
-- [ ] Phía controller (đã xong: `appid`, `garden`, `scan`, `client`, menu CLI quản lý vườn; còn tích hợp quét/kết nối và điều khiển thiết bị trong menu)
+- [x] Phía controller (`appid`, `garden`, `scan`, `client`, menu CLI quản lý vườn, quét/kết nối và thiết lập/điều khiển thiết bị)
 - [ ] Integration test, test chịu tải
 - [ ] Báo cáo, slide

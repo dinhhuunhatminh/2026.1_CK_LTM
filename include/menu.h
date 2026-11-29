@@ -5,8 +5,9 @@
  *   - Tách toàn bộ luồng đọc/ghi giao diện qua cặp luồng FILE *in và FILE *out
  *     để có thể kiểm thử tự động toàn bộ menu bằng file/stream giả mà không cần
  *     nhập tay từ bàn phím.
- *   - Tích hợp quét thiết bị UDP (scan), kết nối xác thực TCP (client), lưu token
- *     vào vườn (không lưu mật khẩu) và tự động hỏi lại mật khẩu khi nhận 201 BAD TOKEN.
+ *   - Đầy đủ chức năng: quản lý vườn, quét UDP, kết nối lưu token, tự xác thực lại
+ *     khi nhận 201 BAD TOKEN, xem INFO/STATUS/PARAMS/DATA/HISTORY/LOG, đổi mật khẩu
+ *     PASSWD, bật/tắt POWER, thiết lập SET và điều khiển trực tiếp PUMP/FERTILIZE/LIGHT.
  */
 #ifndef MENU_H
 #define MENU_H
@@ -73,7 +74,13 @@ int menu_connect_device(menu_t *m, garden_t *g, garden_device_t *d);
 int menu_send_device_cmd(menu_t *m, garden_t *g, garden_device_t *d,
                          const char *cmd_line, dev_reply_t *rep);
 
-/* Chạy mục "3. Thiết bị trong vườn" (chọn thiết bị, kết nối, xem thông tin, xóa). */
+/*
+ * Chạy mục "3. Thiết bị trong vườn":
+ *   a. Kết nối (nhập mật khẩu)      b. Đổi mật khẩu (PASSWD)
+ *   c. Bật/Tắt (POWER)              d. Xem INFO / STATUS / PARAMS / DATA / HISTORY
+ *   e. Thiết lập thông số (SET)     f. Điều khiển trực tiếp (PUMP / FERTILIZE / LIGHT)
+ *   g. Xem log thiết bị (LOG)       h. Xóa thiết bị khỏi vườn
+ */
 int menu_manage_devices(menu_t *m);
 
 /*

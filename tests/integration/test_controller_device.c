@@ -242,12 +242,19 @@ static void test_menu_scan_connect_and_reauth_with_real_device(void) {
     dev_close(&other);
 
     /*
-     * Phiên 2 qua menu: nạp lại gardens.txt với token cũ, chọn xem INFO ('d') ->
+     * Phiên 2 qua menu: nạp lại gardens.txt với token cũ, chọn xem INFO ('d' -> '1') ->
      * bị 201 BAD TOKEN -> menu tự yêu cầu mật khẩu mới ("5678"), lưu token mới và trả về INFO.
+     * Tiếp tục thiết lập thông số bơm (SET HMIN 35, SET SCHEDULE 06:30,17:30) và xem PARAMS, LOG.
      */
     fin = fopen(in_path, "w");
     ASSERT_NOT_NULL(fin);
-    fputs("3\n1\nd\n5678\n0\n0\n", fin);
+    fputs("3\n1\n"
+          "d\n1\n5678\n"
+          "e\n1\n35\n"
+          "e\n3\n06:30,17:30\n"
+          "d\n3\n"
+          "g\n3\n"
+          "0\n0\n", fin);
     fclose(fin);
 
     fin = fopen(in_path, "r");
@@ -264,7 +271,10 @@ static void test_menu_scan_connect_and_reauth_with_real_device(void) {
     fclose(fout);
 
     ASSERT_TRUE(strstr(out_buf, "201:") != NULL);
-    ASSERT_TRUE(strstr(out_buf, "Phản hồi [100]: id=P01 type=PUMP") != NULL);
+    ASSERT_TRUE(strstr(out_buf, "id=P01 type=PUMP") != NULL);
+    ASSERT_TRUE(strstr(out_buf, "HMIN=35") != NULL);
+    ASSERT_TRUE(strstr(out_buf, "SCHEDULE=06:30,17:30") != NULL);
+    ASSERT_TRUE(strstr(out_buf, "Phản hồi [150 LOG]") != NULL);
 
     stop_real_device();
 }
