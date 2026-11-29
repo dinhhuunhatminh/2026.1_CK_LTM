@@ -342,6 +342,68 @@ static void test_idle_client_is_closed(void) {
     teardown();
 }
 
+static int setup_sensor(void) {
+    device_config_t c;
+    if (setup(-1) != 0) return -1;
+    memset(&c, 0, sizeof c);
+    c.type = DEV_SENSOR;
+    strcpy(c.id, "S01"); strcpy(c.password, "1234");
+    snprintf(c.state_dir, sizeof c.state_dir, "%s/state", g_root);
+    snprintf(c.log_dir, sizeof c.log_dir, "%s/log", g_root);
+    c.timescale = 1;
+    return device_init(&g_dev, &c, simclock_real_ms(), NULL, 0);
+}
+
+static void test_sensor_commands_over_tcp(void) {
+    int fd;
+    char token[17], line[256], buf[16384];
+    ASSERT_EQ_INT(0, setup_sensor());
+    fd = tcp_client();
+    ASSERT_EQ_INT(100, auth(fd, "sensor_client", "1234", token));
+    snprintf(line, sizeof line, "%s SET INTERVAL 1\n%s PARAMS\n", token, token);
+    ASSERT_TRUE(ask(fd, line, buf, sizeof buf, 2) > 0);
+    ASSERT_STR_EQ("100 OK\n100 OK INTERVAL=1\n", buf);
+    snprintf(line, sizeof line, "%s FEED WATER 2\n%s FEED NPK 1 2 3\n", token, token);
+    ASSERT_TRUE(ask(fd, line, buf, sizeof buf, 2) > 0);
+    ASSERT_STR_EQ("100 OK\n100 OK\n", buf);
+    /* Giả lập thời gian tiến lên, không cần chờ phút thật. */
+    g_dev.clock.start_sim_ms += 60000;
+    server_step(&g_srv, 0);
+    snprintf(line, sizeof line, "%s DATA\r\n", token);
+    ASSERT_EQ_INT(0, net_send_all(fd, line, 10));
+    pump(1);
+    ASSERT_EQ_INT(NET_ERR_TIMEOUT, net_recv_timeout(fd, buf, sizeof buf, 0));
+    ASSERT_EQ_INT(0, net_send_str(fd, line + 10));
+    ASSERT_TRUE(read_lines(fd, buf, sizeof buf, 1) > 0);
+    ASSERT_TRUE(strstr(buf, "moisture=75.99") != NULL);
+    ASSERT_TRUE(strstr(buf, "N=50.99") != NULL);
+    snprintf(line, sizeof line, "%s HISTORY 2\n", token);
+    ASSERT_TRUE(ask(fd, line, buf, sizeof buf, 3) > 0);
+    ASSERT_TRUE(starts_with(buf, "150 HISTORY 2\n"));
+    /* Giới hạn lịch sử hợp với client và không phá dòng phản hồi kế tiếp. */
+    g_dev.clock.start_sim_ms += 60000000;
+    server_step(&g_srv, 0);
+    snprintf(line, sizeof line, "%s HISTORY 10000\n%s PARAMS\n", token, token);
+    ASSERT_TRUE(ask(fd, line, buf, sizeof buf, 102) > 0);
+    ASSERT_TRUE(starts_with(buf, "150 HISTORY 100\n"));
+    ASSERT_TRUE(strstr(buf, "100 OK INTERVAL=1\n") != NULL);
+    net_close(fd);
+    teardown();
+}
+
+static void test_sensor_timer_without_clients(void) {
+    sensor_sample_t sample;
+    ASSERT_EQ_INT(0, setup_sensor());
+    g_dev.clock.timescale = 600;
+    int64_t first = g_dev.sensor.measured_sec;
+    ASSERT_EQ_INT(0, g_srv.nclients);
+    ASSERT_EQ_INT(0, server_step(&g_srv, 1000));
+    sensor_latest(&g_dev.sensor, &sample);
+    ASSERT_TRUE(sample.ts >= first + 300);
+    ASSERT_EQ_INT(0, g_srv.nclients);
+    teardown();
+}
+
 static void test_open_errors(void) {
     server_t s2; device_t dummy; int blocker, scan_taken;
     ASSERT_EQ_INT(0, setup(-1));
@@ -377,6 +439,8 @@ int main(void) {
     RUN_TEST(test_client_disconnect_is_detected);
     RUN_TEST(test_client_limit);
     RUN_TEST(test_idle_client_is_closed);
+    RUN_TEST(test_sensor_commands_over_tcp);
+    RUN_TEST(test_sensor_timer_without_clients);
     RUN_TEST(test_open_errors);
     return MT_SUMMARY();
 }

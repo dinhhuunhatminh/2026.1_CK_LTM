@@ -175,6 +175,17 @@ static void test_passwd_change_revokes_other_app_token(void) {
                               "2222222222222222", "newpass99", 1000, &rep));
     ASSERT_EQ_INT(PROTO_OK, dev_send_cmd(&c2, "INFO", &rep));
 
+    ASSERT_EQ_INT(PROTO_OK, dev_send_cmd(&c2, "SET INTERVAL 1", &rep));
+    ASSERT_EQ_INT(PROTO_OK, dev_send_cmd(&c2, "FEED WATER 2", &rep));
+    ASSERT_EQ_INT(PROTO_OK, dev_send_cmd(&c2, "FEED NPK 1 2 3", &rep));
+    ASSERT_EQ_INT(PROTO_OK, dev_send_cmd(&c2, "DATA", &rep));
+    ASSERT_TRUE(strstr(rep.detail, "moisture=") != NULL);
+    ASSERT_EQ_INT(PROTO_MULTI, dev_send_cmd(&c2, "HISTORY 10000", &rep));
+    ASSERT_STR_EQ("HISTORY", rep.multi_tag);
+    ASSERT_EQ_INT(100, rep.line_count);
+    ASSERT_EQ_INT(PROTO_OK, dev_send_cmd(&c2, "PARAMS", &rep));
+    ASSERT_STR_EQ("INTERVAL=1", rep.detail);
+
     dev_close(&c1);
     dev_close(&c2);
     stop_real_device();

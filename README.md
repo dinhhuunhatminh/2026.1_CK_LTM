@@ -56,6 +56,16 @@ CONNECT 9f3a1c0b7d2e4a58 1234
 
 Tham số của `device_sim`: `--type --id --port` (bắt buộc), `--password` (bắt buộc ở lần chạy đầu), `--timescale`, `--state-dir`, `--log-dir`, `--bind`, `--scan-port`. Chạy `./build/device_sim --help` để xem chi tiết. Mật khẩu đã đổi được lưu trong `data/<ID>.state`, log ghi ở `logs/<ID>.log` (giờ UTC).
 
+Cảm biến đã hỗ trợ `SET INTERVAL <1..1440>`, `DATA`, `HISTORY [n]`,
+`FEED WATER <lít>` và `FEED NPK <N> <P> <K>` (đặt token trước mỗi lệnh).
+Chu kỳ mặc định 5 phút được lưu qua lần khởi động lại. Cảm biến tự đo và ghi log
+kể cả không có controller; dùng `--timescale 600` để 5 phút giả lập bằng 0,5 giây thật.
+`DATA`/`STATUS` trả mẫu đo gần nhất; lượng nước/phân mới cấp xuất hiện từ mẫu kế tiếp.
+Lõi giữ 256 mẫu; `HISTORY` mặc định 20 và giới hạn 100 mẫu mới nhất/phản hồi,
+theo thứ tự cũ đến mới để tương thích bộ đọc của controller.
+`POWER OFF` tạm dừng mô phỏng đất và đo; `POWER ON` bắt đầu chu kỳ mới,
+giữ lịch sử cũ và không tạo mẫu cho khoảng thời gian tắt.
+
 ## Cấu trúc thư mục
 
 ```
@@ -72,7 +82,7 @@ docs/      báo cáo, slide, test case
 - [x] Thiết kế kiến trúc và giao thức
 - [x] Khung dự án, Makefile, framework test
 - [x] Module `common` (linebuf, proto, util, simclock, log, netutil)
-- [ ] Phía thiết bị (đã xong: `session`, `store`, `device` + `server` poll với các lệnh chung, lõi `dev_sensor` mô phỏng đất/chu kỳ đo/lịch sử 256 mẫu; còn tích hợp cảm biến vào giao thức/server, `dev_pump`, `dev_fert`, `dev_light`)
+- [ ] Phía thiết bị (đã xong: `session`, `store`, `device` + `server` poll với các lệnh chung, cảm biến `dev_sensor` đã tích hợp giao thức/server; còn `dev_pump`, `dev_fert`, `dev_light`)
 - [ ] Phía controller (đã xong: `appid`, `garden`, `scan`, `client`; còn menu CLI)
 - [ ] Integration test, test chịu tải
 - [ ] Báo cáo, slide

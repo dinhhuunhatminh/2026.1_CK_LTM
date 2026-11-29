@@ -14,9 +14,8 @@
  *   <token> PASSWD <cũ> <mới>     -> 100 OK  (thu hồi mọi token khác, lưu file)
  *   <token> LOG [n]               -> 150 LOG <N> + N dòng
  *
- * Lệnh riêng của từng loại (SET, DATA, PUMP, ...) sẽ được bổ sung ở các commit
- * dev_sensor, dev_pump, dev_fert, dev_light; hiện trả 203 (chưa hỗ trợ) hoặc 204
- * (thiết bị đang tắt).
+ * SENSOR hỗ trợ SET INTERVAL, DATA, HISTORY, FEED WATER/NPK.
+ * Lệnh riêng PUMP/FERT/LIGHT sẽ được bổ sung ở các commit tiếp theo.
  */
 #ifndef DEVICE_H
 #define DEVICE_H
@@ -29,6 +28,7 @@
 #include "session.h"
 #include "simclock.h"
 #include "store.h"
+#include "dev_sensor.h"
 
 #define DEVICE_VERSION        "1.0"
 #define DEVICE_ID_MAX         16
@@ -36,6 +36,7 @@
 #define DEVICE_PASS_BUF       128    /* đủ chứa mật khẩu sai quy cách để báo lỗi rõ ràng */
 #define DEVICE_REPLY_MAX      65536  /* bộ đệm phản hồi, đủ cho LOG tối đa */
 #define DEVICE_LOG_MAX_LINES  100    /* LOG n bị giới hạn ở mức này */
+#define DEVICE_HISTORY_MAX_LINES 100 /* tương thích bộ đọc nhiều dòng của client */
 
 /* Cấu hình khởi tạo, thường lấy từ tham số dòng lệnh. */
 typedef struct {
@@ -54,6 +55,7 @@ typedef struct {
     session_t  sess;    /* ứng dụng đã xác thực */
     logger_t   log;
     simclock_t clock;
+    sensor_t   sensor;
     int        power;   /* 1 = bật, 0 = tắt */
     int64_t    start_sim_sec;
     char       state_dir[DEVICE_PATH_MAX];
@@ -82,5 +84,11 @@ int device_handle_line(device_t *d, const char *line, int64_t real_now_ms,
 
 /* Ghi một dòng log với giờ giả lập ứng với real_now_ms. msg không được là định dạng printf. */
 void device_log(device_t *d, int64_t real_now_ms, log_source_t src, const char *msg);
+
+/* Chạy đo định kỳ kể cả không có client; trả số mẫu mới giữ lại, 0 nếu tắt/không SENSOR. */
+int device_tick(device_t *d, int64_t real_now_ms);
+
+/* Giới hạn timeout poll theo mốc đo kế tiếp và tối đa 1 giây thật. */
+int device_poll_timeout(const device_t *d, int64_t real_now_ms, int requested_ms);
 
 #endif /* DEVICE_H */

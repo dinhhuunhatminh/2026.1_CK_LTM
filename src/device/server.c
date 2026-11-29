@@ -192,6 +192,8 @@ int server_step(server_t *srv, int timeout_ms) {
         nfds++;
     }
 
+    device_tick(srv->dev, simclock_real_ms());
+    timeout_ms = device_poll_timeout(srv->dev, simclock_real_ms(), timeout_ms);
     do {
         rc = poll(fds, (nfds_t)nfds, timeout_ms);
     } while (rc < 0 && errno == EINTR);
@@ -199,6 +201,7 @@ int server_step(server_t *srv, int timeout_ms) {
         return -1;
     }
     now = simclock_real_ms();
+    device_tick(srv->dev, now);
 
     /*
      * Duyệt client từ cuối về đầu: remove_client đưa client cuối vào chỗ trống, mà

@@ -1,6 +1,7 @@
 #include "device.h"
 
 #include <errno.h>
+#include <float.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -56,6 +57,20 @@ int device_init(device_t *d, const device_config_t *cfg, int64_t real_now_ms,
                     "cần --password hợp lệ (4-32 ký tự, không có dấu cách)%s", "");
             return -2;
         }
+    }
+    if (d->type == DEV_SENSOR) {
+        const char *value = store_get(&d->store, "INTERVAL");
+        int interval = SENSOR_DEFAULT_INTERVAL;
+        if ((value && util_parse_int(value, 1, SENSOR_MAX_INTERVAL, &interval) != 0) ||
+            sensor_init(&d->sensor, simclock_now_sec(&d->clock, real_now_ms)) != 0 ||
+            sensor_set_interval(&d->sensor, interval,
+                                simclock_now_sec(&d->clock, real_now_ms)) != 0 ||
+            (!value && store_set(&d->store, "INTERVAL", "5") != 0)) {
+            set_err(err, err_sz, "tham số INTERVAL trong trạng thái cảm biến không hợp lệ%s", "");
+            return -2;
+        }
+    }
+    if (!loaded) {
         if (d->state_dir[0] && store_save(&d->store, d->state_dir, d->id) != 0) {
             set_err(err, err_sz, "không ghi được file trạng thái trong: %s", d->state_dir);
             return -2;
@@ -87,6 +102,37 @@ void device_log(device_t *d, int64_t real_now_ms, log_source_t src, const char *
     if (d && msg) {
         log_write(&d->log, simclock_now_sec(&d->clock, real_now_ms), src, "%s", msg);
     }
+}
+
+int device_tick(device_t *d, int64_t real_now_ms) {
+    int recorded;
+    int64_t now;
+    if (!d || d->type != DEV_SENSOR || !d->power) return 0;
+    now = simclock_now_sec(&d->clock, real_now_ms);
+    if (now < d->sensor.updated_sec) return 0; /* không chạy lùi nếu đồng hồ thật bị chỉnh */
+    recorded = sensor_tick(&d->sensor, now);
+    if (recorded > 0) {
+        size_t start = (d->sensor.next + SENSOR_HISTORY_CAP - (size_t)recorded) % SENSOR_HISTORY_CAP;
+        for (int i = 0; i < recorded; i++) {
+            const sensor_sample_t *s = &d->sensor.history[(start + (size_t)i) % SENSOR_HISTORY_CAP];
+            log_write(&d->log, s->ts, LOG_SRC_AUTO,
+                      "sample moisture=%.3f N=%.3f P=%.3f K=%.3f", s->moisture, s->n, s->p, s->k);
+        }
+    }
+    return recorded;
+}
+
+int device_poll_timeout(const device_t *d, int64_t real_now_ms, int requested_ms) {
+    int wait = requested_ms < 0 || requested_ms > 1000 ? 1000 : requested_ms;
+    if (d && d->type == DEV_SENSOR && d->power) {
+        int64_t ms = simclock_now_ms(&d->clock, real_now_ms);
+        int64_t remaining = (int64_t)d->sensor.interval_min * 60 -
+                            (ms / 1000 - d->sensor.measured_sec);
+        int64_t delay = remaining <= 0 ? 0 :
+            simclock_to_real_ms(&d->clock, remaining * 1000 - ms % 1000);
+        if (delay < wait) wait = (int)delay;
+    }
+    return wait;
 }
 
 /* Rút gọn app_id để ghi log; app_id sai định dạng không được đưa vào log. */
@@ -137,6 +183,13 @@ static int do_info(const device_t *d, int64_t now, char *out, size_t sz) {
 }
 
 static int do_status(const device_t *d, char *out, size_t sz) {
+    if (d->type == DEV_SENSOR) {
+        sensor_sample_t s;
+        sensor_latest(&d->sensor, &s);
+        return proto_format_replyf(out, sz, PROTO_OK,
+            "power=%s ts=%lld moisture=%.3f N=%.3f P=%.3f K=%.3f",
+            d->power ? "ON" : "OFF", (long long)s.ts, s.moisture, s.n, s.p, s.k);
+    }
     return proto_format_replyf(out, sz, PROTO_OK, "power=%s", d->power ? "ON" : "OFF");
 }
 
@@ -160,7 +213,12 @@ static int do_params(const device_t *d, char *out, size_t sz) {
 
 static int do_power(device_t *d, const proto_cmd_t *cmd, const char *tag, int64_t now,
                     char *out, size_t sz) {
-    d->power = (strcmp(cmd->argv[0], "ON") == 0);
+    int on = (strcmp(cmd->argv[0], "ON") == 0);
+    if (d->type == DEV_SENSOR && on && !d->power) {
+        /* Không tạo mẫu hoặc làm đất suy giảm cho khoảng thời gian POWER OFF. */
+        d->sensor.updated_sec = d->sensor.measured_sec = now;
+    }
+    d->power = on;
     log_write(&d->log, now, LOG_SRC_CMD, "app=%s POWER %s", tag, d->power ? "ON" : "OFF");
     return reply(out, sz, PROTO_OK, NULL);
 }
@@ -216,6 +274,64 @@ static int do_log(device_t *d, const proto_cmd_t *cmd, char *out, size_t sz) {
     return len;
 }
 
+static int do_sensor(device_t *d, const proto_cmd_t *cmd, const char *tag,
+                     int64_t now, char *out, size_t sz) {
+    if (cmd->type == CMD_SET) {
+        int interval;
+        store_t saved = d->store;
+        if (util_parse_int(cmd->argv[1], 1, SENSOR_MAX_INTERVAL, &interval) != 0)
+            return reply(out, sz, PROTO_BAD_ARG, "INTERVAL must be 1-1440 minutes");
+        if (store_set(&d->store, "INTERVAL", cmd->argv[1]) != 0 ||
+            (d->state_dir[0] && store_save(&d->store, d->state_dir, d->id) != 0)) {
+            d->store = saved;
+            return reply(out, sz, PROTO_UNKNOWN_ERR, "cannot save state");
+        }
+        sensor_set_interval(&d->sensor, interval, now);
+        log_write(&d->log, now, LOG_SRC_CMD, "app=%s SET INTERVAL %d", tag, interval);
+        return reply(out, sz, PROTO_OK, NULL);
+    }
+    if (cmd->type == CMD_FEED) {
+        double a, b, c;
+        if (util_parse_double(cmd->argv[1], 0, DBL_MAX, &a) != 0)
+            return reply(out, sz, PROTO_BAD_ARG, NULL);
+        if (strcmp(cmd->argv[0], "WATER") == 0) {
+            sensor_feed_water(&d->sensor, a, now);
+            log_write(&d->log, now, LOG_SRC_CMD, "app=%s FEED WATER %g", tag, a);
+        } else {
+            if (util_parse_double(cmd->argv[2], 0, DBL_MAX, &b) != 0 ||
+                util_parse_double(cmd->argv[3], 0, DBL_MAX, &c) != 0)
+                return reply(out, sz, PROTO_BAD_ARG, NULL);
+            sensor_feed_npk(&d->sensor, a, b, c, now);
+            log_write(&d->log, now, LOG_SRC_CMD, "app=%s FEED NPK %g %g %g", tag, a, b, c);
+        }
+        return reply(out, sz, PROTO_OK, NULL);
+    }
+    if (cmd->type == CMD_DATA) {
+        sensor_sample_t s;
+        sensor_latest(&d->sensor, &s);
+        return proto_format_replyf(out, sz, PROTO_OK,
+            "ts=%lld moisture=%.3f N=%.3f P=%.3f K=%.3f",
+            (long long)s.ts, s.moisture, s.n, s.p, s.k);
+    }
+    if (cmd->type == CMD_HISTORY) {
+        sensor_sample_t samples[DEVICE_HISTORY_MAX_LINES];
+        int want = 20, len, n;
+        if (cmd->argc && util_parse_int(cmd->argv[0], 1, DEVICE_HISTORY_MAX_LINES, &want) != 0)
+            want = DEVICE_HISTORY_MAX_LINES;
+        int count = (int)sensor_history(&d->sensor, samples, (size_t)want);
+        len = proto_format_multi_header(out, sz, "HISTORY", count);
+        for (int i = 0; len >= 0 && i < count; i++) {
+            sensor_sample_t *s = &samples[i];
+            n = snprintf(out + len, sz - (size_t)len,
+                "ts=%lld moisture=%.3f N=%.3f P=%.3f K=%.3f\n",
+                (long long)s->ts, s->moisture, s->n, s->p, s->k);
+            len = n < 0 || (size_t)n >= sz - (size_t)len ? -1 : len + n;
+        }
+        return len;
+    }
+    return reply(out, sz, PROTO_UNSUPPORTED, NULL);
+}
+
 int device_handle_line(device_t *d, const char *line, int64_t real_now_ms,
                        char *out, size_t out_sz) {
     proto_cmd_t cmd;
@@ -228,6 +344,9 @@ int device_handle_line(device_t *d, const char *line, int64_t real_now_ms,
         return -1;
     }
     now = simclock_now_sec(&d->clock, real_now_ms);
+    device_tick(d, real_now_ms);
+    if (d->type == DEV_SENSOR && now < d->sensor.updated_sec)
+        now = d->sensor.updated_sec;
     rc = proto_parse_cmd(line, &cmd);
     if (rc != PROTO_OK) {
         return reply(out, out_sz, rc, NULL);
@@ -257,6 +376,7 @@ int device_handle_line(device_t *d, const char *line, int64_t real_now_ms,
         if (!d->power) {
             return reply(out, out_sz, PROTO_DEVICE_OFF, NULL);
         }
+        if (d->type == DEV_SENSOR) return do_sensor(d, &cmd, tag, now, out, out_sz);
         return reply(out, out_sz, PROTO_UNSUPPORTED, "not implemented yet");
     }
 }

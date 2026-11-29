@@ -289,12 +289,12 @@ static void test_info_status_and_power(void) {
     ASSERT_STR_EQ("100 OK id=S01 type=SENSOR version=1.0 uptime=300\n", g_out);
 
     send_tok(&d, tok, "STATUS");
-    ASSERT_STR_EQ("100 OK power=ON\n", g_out);
+    ASSERT_TRUE(starts_with(g_out, "100 OK power=ON ts="));
     send_tok(&d, tok, "POWER OFF");
     ASSERT_STR_EQ("100 OK\n", g_out);
     ASSERT_EQ_INT(0, d.power);
     send_tok(&d, tok, "STATUS");
-    ASSERT_STR_EQ("100 OK power=OFF\n", g_out);
+    ASSERT_TRUE(starts_with(g_out, "100 OK power=OFF ts="));
     send_tok(&d, tok, "POWER ON");
     ASSERT_EQ_INT(1, d.power);
     send_tok(&d, tok, "POWER MAYBE");
@@ -309,8 +309,8 @@ static void test_device_specific_commands(void) {
     ASSERT_EQ_INT(100, connect_app(&d, "app1", "1234", tok));
     send_tok(&d, tok, "PUMP 1");           /* không áp dụng cho cảm biến */
     ASSERT_STR_EQ("203 UNSUPPORTED\n", g_out);
-    send_tok(&d, tok, "DATA");             /* áp dụng nhưng chưa cài đặt */
-    ASSERT_STR_EQ("203 UNSUPPORTED not implemented yet\n", g_out);
+    send_tok(&d, tok, "DATA");
+    ASSERT_TRUE(starts_with(g_out, "100 OK ts="));
     send_tok(&d, tok, "POWER OFF");
     send_tok(&d, tok, "DATA");             /* thiết bị tắt: từ chối lệnh vận hành */
     ASSERT_STR_EQ("204 DEVICE OFF\n", g_out);

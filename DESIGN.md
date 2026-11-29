@@ -176,6 +176,13 @@ S: 200 BAD PASSWORD                                  (sai mật khẩu)
 | `FEED WATER <lít>` | *(do bơm gọi)* cộng nước vào đất |
 | `FEED NPK <gam_N> <gam_P> <gam_K>` | *(do bộ bón phân gọi)* cộng dinh dưỡng vào đất |
 
+SENSOR đã triển khai: `HISTORY` mặc định 20 mẫu, giới hạn tối đa 100 mẫu mỗi phản hồi
+để tương thích `CLIENT_MAX_MULTI_LINES=100`; vòng đệm nội bộ vẫn giữ 256 mẫu.
+`DATA` và dữ liệu trong `STATUS` là mẫu đo gần nhất, không thay đổi ngay khi `FEED`.
+`SET INTERVAL` lưu bền và bắt đầu chu kỳ mới từ thời điểm đặt; lần đo đầu được tạo
+khi khởi tạo thiết bị. `POWER OFF` tạm dừng cả mô hình đất và việc đo; `POWER ON`
+giữ lịch sử và bắt đầu chu kỳ mới, không tạo mẫu bù trong khoảng thời gian tắt.
+
 **Bộ tưới (`PUMP`)**
 
 | Lệnh | Tác dụng |
