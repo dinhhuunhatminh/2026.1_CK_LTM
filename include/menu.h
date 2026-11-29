@@ -1,12 +1,12 @@
 /*
  * menu.h - giao diện điều khiển dòng lệnh (CLI menu) của controller.
  *
- * Thiết kế theo DESIGN.md mục 5.1, 5.2:
+ * Thiết kế theo DESIGN.md mục 5.1, 5.2, 5.3:
  *   - Tách toàn bộ luồng đọc/ghi giao diện qua cặp luồng FILE *in và FILE *out
  *     để có thể kiểm thử tự động toàn bộ menu bằng file/stream giả mà không cần
  *     nhập tay từ bàn phím.
- *   - Dữ liệu nhập sai định dạng hoặc thao tác lỗi đều in thông báo tiếng Việt
- *     và quay lại menu chứ không làm thoát chương trình.
+ *   - Tích hợp quét thiết bị UDP (scan), kết nối xác thực TCP (client), lưu token
+ *     vào vườn (không lưu mật khẩu) và tự động hỏi lại mật khẩu khi nhận 201 BAD TOKEN.
  */
 #ifndef MENU_H
 #define MENU_H
@@ -14,6 +14,7 @@
 #include <stdio.h>
 
 #include "appid.h"
+#include "client.h"
 #include "garden.h"
 #include "scan.h"
 
@@ -48,8 +49,32 @@ int menu_set_net_config(menu_t *m, const char *scan_host, int scan_port,
 /* Lấy con trỏ tới vườn đang được chọn làm việc (NULL nếu chưa có). */
 garden_t *menu_current_garden(menu_t *m);
 
-/* Chạy menu con "1. Quản lý vườn" cho tới khi người dùng chọn 0 hoặc hết dữ liệu nhập. */
+/* Chạy menu con "1. Quản lý vườn". */
 int menu_manage_gardens(menu_t *m);
+
+/* Chạy mục "2. Quét thiết bị" và thêm thiết bị được chọn vào vườn hiện tại. */
+int menu_scan_and_add(menu_t *m);
+
+/*
+ * Kết nối tới thiết bị d trong vườn g bằng mật khẩu đọc từ m->in.
+ * Khi thành công (100 OK), lưu token vào thiết bị và ghi gardens.txt (không lưu mật khẩu).
+ * Trả về PROTO_OK (100), mã lỗi giao thức (200, 205, 206...) hoặc -1 nếu lỗi mạng/EOF.
+ */
+int menu_connect_device(menu_t *m, garden_t *g, garden_device_t *d);
+
+/*
+ * Gửi lệnh cmd_line tới thiết bị d bằng token đã lưu.
+ *   - Nếu chưa có token, tự động gọi menu_connect_device để hỏi mật khẩu.
+ *   - Nếu thiết bị trả về 201 BAD TOKEN (token bị thu hồi khi đổi mật khẩu),
+ *     tự động xóa token cũ, yêu cầu người dùng nhập lại mật khẩu để CONNECT lại,
+ *     sau đó gửi lại lệnh cmd_line một lần.
+ * Trả về mã phản hồi của giao thức (100, 150, 200...) hoặc -1 nếu lỗi.
+ */
+int menu_send_device_cmd(menu_t *m, garden_t *g, garden_device_t *d,
+                         const char *cmd_line, dev_reply_t *rep);
+
+/* Chạy mục "3. Thiết bị trong vườn" (chọn thiết bị, kết nối, xem thông tin, xóa). */
+int menu_manage_devices(menu_t *m);
 
 /*
  * Chạy vòng lặp menu chính của controller cho tới khi người dùng chọn "0. Thoát"

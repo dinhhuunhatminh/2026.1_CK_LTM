@@ -12,6 +12,7 @@
 #include "client.h"
 #include "device.h"
 #include "garden.h"
+#include "menu.h"
 #include "minitest.h"
 #include "scan.h"
 #include "server.h"
@@ -191,9 +192,87 @@ static void test_passwd_change_revokes_other_app_token(void) {
     stop_real_device();
 }
 
+static void test_menu_scan_connect_and_reauth_with_real_device(void) {
+    char ctrl_dir[160], in_path[180], out_path[180];
+    char out_buf[8192];
+    FILE *fin, *fout;
+    menu_t m;
+    dev_conn_t other;
+    dev_reply_t rep;
+    garden_t *g;
+    garden_device_t *d;
+    size_t n;
+
+    ASSERT_EQ_INT(0, start_real_device(DEV_PUMP, "P01", "1234"));
+    snprintf(ctrl_dir, sizeof ctrl_dir, "%s/menu_ctrl", g_root);
+    snprintf(in_path, sizeof in_path, "%s/menu_in.txt", g_root);
+    snprintf(out_path, sizeof out_path, "%s/menu_out.txt", g_root);
+
+    /*
+     * Phiên 1 qua menu: tạo vườn #1, quét UDP lấy P01, kết nối bằng mật khẩu "1234"
+     * để lưu token vào gardens.txt.
+     */
+    fin = fopen(in_path, "w");
+    ASSERT_NOT_NULL(fin);
+    fputs("1\n3\nVườn Thực Tế\nCà chua\n30\n\n0\n"
+          "2\n1\n"
+          "3\n1\na\n1234\n0\n"
+          "0\n", fin);
+    fclose(fin);
+
+    fin = fopen(in_path, "r");
+    fout = fopen(out_path, "w");
+    ASSERT_EQ_INT(0, menu_init(&m, ctrl_dir, fin, fout));
+    menu_set_net_config(&m, "127.0.0.1", g_srv.scan_port, 150, 1000);
+    ASSERT_EQ_INT(0, menu_run(&m));
+    fclose(fin);
+    fclose(fout);
+
+    g = menu_current_garden(&m);
+    ASSERT_NOT_NULL(g);
+    d = garden_find_device(g, "P01");
+    ASSERT_NOT_NULL(d);
+    ASSERT_TRUE(strlen(d->token) == 16);
+
+    /* Một ứng dụng khác đổi mật khẩu thiết bị sang "5678" làm token đã lưu bị thu hồi (201) */
+    ASSERT_EQ_INT(PROTO_OK,
+                  dev_connect(&other, "127.0.0.1", g_srv.tcp_port,
+                              "abcdef0123456789", "1234", 1000, &rep));
+    ASSERT_EQ_INT(PROTO_OK, dev_send_cmd(&other, "PASSWD 1234 5678", &rep));
+    dev_close(&other);
+
+    /*
+     * Phiên 2 qua menu: nạp lại gardens.txt với token cũ, chọn xem INFO ('d') ->
+     * bị 201 BAD TOKEN -> menu tự yêu cầu mật khẩu mới ("5678"), lưu token mới và trả về INFO.
+     */
+    fin = fopen(in_path, "w");
+    ASSERT_NOT_NULL(fin);
+    fputs("3\n1\nd\n5678\n0\n0\n", fin);
+    fclose(fin);
+
+    fin = fopen(in_path, "r");
+    fout = fopen(out_path, "w");
+    ASSERT_EQ_INT(0, menu_init(&m, ctrl_dir, fin, fout));
+    menu_set_net_config(&m, "127.0.0.1", g_srv.scan_port, 150, 1000);
+    ASSERT_EQ_INT(0, menu_run(&m));
+    fclose(fin);
+    fclose(fout);
+
+    fout = fopen(out_path, "r");
+    n = fread(out_buf, 1, sizeof(out_buf) - 1, fout);
+    out_buf[n] = '\0';
+    fclose(fout);
+
+    ASSERT_TRUE(strstr(out_buf, "201:") != NULL);
+    ASSERT_TRUE(strstr(out_buf, "Phản hồi [100]: id=P01 type=PUMP") != NULL);
+
+    stop_real_device();
+}
+
 int main(void) {
     printf("test_controller_device\n");
     RUN_TEST(test_scan_connect_commands_and_garden_persist);
     RUN_TEST(test_passwd_change_revokes_other_app_token);
+    RUN_TEST(test_menu_scan_connect_and_reauth_with_real_device);
     return MT_SUMMARY();
 }

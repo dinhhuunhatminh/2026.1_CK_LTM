@@ -42,7 +42,7 @@ int menu_init(menu_t *m, const char *data_dir, FILE *in, FILE *out) {
     util_str_copy(m->scan_host, sizeof m->scan_host, SCAN_DEFAULT_IP);
     m->scan_port = SCAN_DEFAULT_PORT;
     m->scan_timeout_ms = SCAN_DEFAULT_TIMEOUT_MS;
-    m->cmd_timeout_ms = 3000;
+    m->cmd_timeout_ms = CLIENT_DEFAULT_TIMEOUT_MS;
 
     if (appid_get(m->data_dir, m->app_id, sizeof m->app_id) != 0) {
         return -1;
@@ -273,6 +273,245 @@ int menu_manage_gardens(menu_t *m) {
     }
 }
 
+int menu_scan_and_add(menu_t *m) {
+    scan_device_t found[GARDEN_MAX_DEVICES];
+    char line[64];
+    int choice = 0;
+    int n;
+    garden_t *g;
+
+    if (m == NULL) {
+        return -1;
+    }
+    g = menu_current_garden(m);
+    if (g == NULL) {
+        fprintf(m->out, "Lỗi: vui lòng tạo hoặc chọn một vườn trước khi quét thiết bị.\n");
+        return 0;
+    }
+
+    fprintf(m->out, "Đang quét thiết bị qua UDP (%s:%d)...\n", m->scan_host, m->scan_port);
+    fflush(m->out);
+    n = scan_devices(m->scan_host, m->scan_port, m->app_id,
+                     m->scan_timeout_ms, found, GARDEN_MAX_DEVICES);
+    if (n < 0) {
+        fprintf(m->out, "Lỗi: không thể thực hiện quét thiết bị.\n");
+        return 0;
+    }
+    if (n == 0) {
+        fprintf(m->out, "Không tìm thấy thiết bị nào.\n");
+        return 0;
+    }
+
+    fprintf(m->out, "Tìm thấy %d thiết bị:\n", n);
+    for (int i = 0; i < n; i++) {
+        int exists = (garden_find_device(g, found[i].device_id) != NULL);
+        fprintf(m->out, "  %d. %s (%s) - %s:%d [%s]\n",
+                i + 1, found[i].device_id, proto_dev_type_str(found[i].type),
+                found[i].host, found[i].tcp_port,
+                exists ? "đã có trong vườn" : "mới");
+    }
+    fprintf(m->out, "Nhập STT thiết bị muốn thêm vào vườn '%s' (0 để bỏ qua): ", g->name);
+    fflush(m->out);
+    if (read_trimmed_line(m, line, sizeof line) != 0) {
+        return 0;
+    }
+    if (strcmp(line, "0") == 0 || line[0] == '\0') {
+        return 0;
+    }
+    if (util_parse_int(line, 1, n, &choice) != 0) {
+        fprintf(m->out, "Lỗi: STT thiết bị không hợp lệ.\n");
+        return 0;
+    }
+    {
+        const scan_device_t *sd = &found[choice - 1];
+        if (garden_find_device(g, sd->device_id) != NULL) {
+            fprintf(m->out, "Lỗi: thiết bị %s đã có trong vườn #%d.\n", sd->device_id, g->id);
+            return 0;
+        }
+        if (garden_add_device(g, sd->device_id, sd->type, sd->host, sd->tcp_port, NULL) != 0) {
+            fprintf(m->out, "Lỗi: không thể thêm thiết bị %s vào vườn.\n", sd->device_id);
+            return 0;
+        }
+        (void)garden_save(&m->gardens, m->data_dir);
+        fprintf(m->out, "Đã thêm thiết bị %s (%s) vào vườn #%d (%s).\n",
+                sd->device_id, proto_dev_type_str(sd->type), g->id, g->name);
+    }
+    return 0;
+}
+
+int menu_connect_device(menu_t *m, garden_t *g, garden_device_t *d) {
+    char pw[128];
+    dev_conn_t conn;
+    dev_reply_t rep;
+    int rc;
+
+    if (m == NULL || g == NULL || d == NULL) {
+        return -1;
+    }
+    fprintf(m->out, "Nhập mật khẩu cho thiết bị %s (%s:%d): ",
+            d->device_id, d->host, d->port);
+    fflush(m->out);
+    if (read_trimmed_line(m, pw, sizeof pw) != 0) {
+        return -1;
+    }
+    if (pw[0] == '\0' || strchr(pw, ' ') != NULL) {
+        fprintf(m->out, "Lỗi: mật khẩu không được rỗng hoặc chứa khoảng trắng.\n");
+        return PROTO_BAD_ARG;
+    }
+
+    rc = dev_connect(&conn, d->host, d->port, m->app_id, pw, m->cmd_timeout_ms, &rep);
+    if (rc < 0) {
+        fprintf(m->out, "Lỗi: không kết nối được tới thiết bị %s (%s:%d).\n",
+                d->device_id, d->host, d->port);
+        return -1;
+    }
+    if (rc != PROTO_OK) {
+        fprintf(m->out, "Kết nối bị từ chối [%d]: %s\n", rc, dev_strerror_vi(rc));
+        return rc;
+    }
+
+    d->type = conn.type;
+    (void)garden_set_device_token(g, d->device_id, conn.token);
+    (void)garden_save(&m->gardens, m->data_dir);
+    dev_close(&conn);
+    fprintf(m->out, "Kết nối thành công tới %s (%s). Đã lưu token phiên làm việc.\n",
+            d->device_id, proto_dev_type_str(d->type));
+    return PROTO_OK;
+}
+
+static int send_once_with_saved_token(menu_t *m, const garden_device_t *d,
+                                      const char *cmd_line, dev_reply_t *rep) {
+    dev_conn_t conn;
+    int rc;
+
+    if (dev_open_with_token(&conn, d->host, d->port, d->token, m->cmd_timeout_ms) != 0) {
+        fprintf(m->out, "Lỗi: không mở được kết nối TCP tới %s (%s:%d).\n",
+                d->device_id, d->host, d->port);
+        return -1;
+    }
+    rc = dev_send_cmd(&conn, cmd_line, rep);
+    dev_close(&conn);
+    if (rc < 0) {
+        fprintf(m->out, "Lỗi: mất kết nối hoặc hết thời gian chờ phản hồi từ %s.\n",
+                d->device_id);
+    }
+    return rc;
+}
+
+int menu_send_device_cmd(menu_t *m, garden_t *g, garden_device_t *d,
+                         const char *cmd_line, dev_reply_t *rep) {
+    int rc;
+
+    if (m == NULL || g == NULL || d == NULL || cmd_line == NULL || rep == NULL) {
+        return -1;
+    }
+    if (d->token[0] == '\0') {
+        fprintf(m->out, "Thiết bị %s chưa có token, cần xác thực mật khẩu trước.\n",
+                d->device_id);
+        rc = menu_connect_device(m, g, d);
+        if (rc != PROTO_OK) {
+            return rc;
+        }
+    }
+
+    rc = send_once_with_saved_token(m, d, cmd_line, rep);
+    if (rc == PROTO_BAD_TOKEN) {
+        fprintf(m->out, "Token của thiết bị %s không hợp lệ hoặc đã bị thu hồi [201: %s].\n",
+                d->device_id, dev_strerror_vi(PROTO_BAD_TOKEN));
+        (void)garden_set_device_token(g, d->device_id, NULL);
+        (void)garden_save(&m->gardens, m->data_dir);
+        rc = menu_connect_device(m, g, d);
+        if (rc != PROTO_OK) {
+            return rc;
+        }
+        rc = send_once_with_saved_token(m, d, cmd_line, rep);
+    }
+    return rc;
+}
+
+static void device_action_loop(menu_t *m, garden_t *g, garden_device_t *d) {
+    char line[64];
+
+    for (;;) {
+        dev_reply_t rep;
+        int rc;
+
+        fprintf(m->out,
+                "\n--- Thiết bị %s (%s) @ %s:%d [%s] ---\n"
+                "a. Kết nối (nhập mật khẩu)\n"
+                "d. Xem thông tin thiết bị (INFO)\n"
+                "h. Xóa thiết bị khỏi vườn\n"
+                "0. Quay lại\n"
+                "Chọn: ",
+                d->device_id, proto_dev_type_str(d->type), d->host, d->port,
+                d->token[0] ? "đã có token" : "chưa kết nối");
+        fflush(m->out);
+        if (read_trimmed_line(m, line, sizeof line) != 0 || strcmp(line, "0") == 0) {
+            return;
+        }
+        if (strcmp(line, "a") == 0) {
+            (void)menu_connect_device(m, g, d);
+        } else if (strcmp(line, "d") == 0) {
+            rc = menu_send_device_cmd(m, g, d, "INFO", &rep);
+            if (rc == PROTO_OK) {
+                fprintf(m->out, "Phản hồi [100]: %s\n", rep.detail);
+            } else if (rc > 0) {
+                fprintf(m->out, "Lỗi [%d]: %s %s\n", rc, dev_strerror_vi(rc), rep.detail);
+            }
+        } else if (strcmp(line, "h") == 0) {
+            char removed_id[GARDEN_ID_MAX + 1];
+            util_str_copy(removed_id, sizeof removed_id, d->device_id);
+            if (garden_remove_device(g, removed_id) == 0) {
+                (void)garden_save(&m->gardens, m->data_dir);
+                fprintf(m->out, "Đã xóa thiết bị %s khỏi vườn #%d.\n", removed_id, g->id);
+            }
+            return;
+        } else {
+            fprintf(m->out, "Lựa chọn không hợp lệ.\n");
+        }
+    }
+}
+
+int menu_manage_devices(menu_t *m) {
+    garden_t *g;
+    char line[64];
+    int choice = 0;
+
+    if (m == NULL) {
+        return -1;
+    }
+    g = menu_current_garden(m);
+    if (g == NULL) {
+        fprintf(m->out, "Lỗi: vui lòng tạo hoặc chọn một vườn trước.\n");
+        return 0;
+    }
+    if (g->device_count == 0) {
+        fprintf(m->out, "Vườn '%s' chưa có thiết bị nào. Hãy dùng mục '2. Quét thiết bị'.\n",
+                g->name);
+        return 0;
+    }
+
+    fprintf(m->out, "\n--- Thiết bị trong vườn '%s' (#%d) ---\n", g->name, g->id);
+    for (int i = 0; i < g->device_count; i++) {
+        const garden_device_t *d = &g->devices[i];
+        fprintf(m->out, "  %d. %s (%s) - %s:%d [%s]\n",
+                i + 1, d->device_id, proto_dev_type_str(d->type), d->host, d->port,
+                d->token[0] ? "đã có token" : "chưa kết nối");
+    }
+    fprintf(m->out, "Chọn STT thiết bị (0 để quay lại): ");
+    fflush(m->out);
+    if (read_trimmed_line(m, line, sizeof line) != 0 ||
+        strcmp(line, "0") == 0 || line[0] == '\0') {
+        return 0;
+    }
+    if (util_parse_int(line, 1, g->device_count, &choice) != 0) {
+        fprintf(m->out, "Lỗi: STT thiết bị không hợp lệ.\n");
+        return 0;
+    }
+    device_action_loop(m, g, &g->devices[choice - 1]);
+    return 0;
+}
+
 int menu_run(menu_t *m) {
     char line[64];
 
@@ -303,9 +542,9 @@ int menu_run(menu_t *m) {
         } else if (strcmp(line, "1") == 0) {
             menu_manage_gardens(m);
         } else if (strcmp(line, "2") == 0) {
-            fprintf(m->out, "Chức năng quét thiết bị sẽ được tích hợp ở bước kế tiếp.\n");
+            menu_scan_and_add(m);
         } else if (strcmp(line, "3") == 0) {
-            fprintf(m->out, "Chức năng quản lý thiết bị trong vườn sẽ được tích hợp ở bước kế tiếp.\n");
+            menu_manage_devices(m);
         } else {
             fprintf(m->out, "Lựa chọn không hợp lệ, vui lòng chọn từ 0 đến 3.\n");
         }
