@@ -28,7 +28,7 @@ sudo apt install build-essential gdb gcovr
 
 ## Build và chạy
 
-> Chạy trong WSL/Ubuntu. `make` và `make test` dùng được ngay. `device_sim` đã build được; `controller` sẽ build được khi có `main.c` tương ứng.
+> Chạy trong WSL/Ubuntu. `make` và `make test` dùng được ngay, tạo cả hai chương trình `build/device_sim` và `build/controller`.
 
 ```bash
 make                # build device_sim, controller
@@ -107,6 +107,6 @@ docs/      báo cáo, slide, test case
 - [x] Khung dự án, Makefile, framework test
 - [x] Module `common` (linebuf, proto, util, simclock, log, netutil)
 - [ ] Phía thiết bị (đã xong: `session`, `store`, `device` + `server` poll, cảm biến `dev_sensor` và bơm `dev_pump` đã tích hợp; còn `dev_fert`, `dev_light`)
-- [ ] Phía controller (đã xong: `appid`, `garden`, `scan`, `client`; còn menu CLI)
+- [ ] Phía controller (đã xong: `appid`, `garden`, `scan`, `client`, menu CLI quản lý vườn; còn tích hợp quét/kết nối và điều khiển thiết bị trong menu)
 - [ ] Integration test, test chịu tải
 - [ ] Báo cáo, slide
