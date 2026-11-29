@@ -327,11 +327,11 @@ static void test_params(void) {
     ASSERT_EQ_INT(0, init_dev(&d, DEV_PUMP, "P01"));
     ASSERT_EQ_INT(100, connect_app(&d, "app1", "1234", tok));
     send_tok(&d, tok, "PARAMS");
-    ASSERT_STR_EQ("100 OK\n", g_out);
+    ASSERT_STR_EQ("100 OK HMIN=30 HMAX=70 VOLUME=2 SCHEDULE=06:00,17:00\n", g_out);
     store_set(&d.store, "HMIN", "30");
     store_set(&d.store, "SCHEDULE", "06:00,17:00");
     send_tok(&d, tok, "PARAMS");
-    ASSERT_STR_EQ("100 OK HMIN=30 SCHEDULE=06:00,17:00\n", g_out);
+    ASSERT_STR_EQ("100 OK HMIN=30 HMAX=70 VOLUME=2 SCHEDULE=06:00,17:00\n", g_out);
 
     /* quá nhiều tham số dài: phản hồi vẫn nằm gọn trong một dòng 512 byte */
     for (int i = 0; i < STORE_MAX_KV - 2; i++) {
@@ -344,7 +344,7 @@ static void test_params(void) {
     send_tok(&d, tok, "PARAMS");
     ASSERT_TRUE(strlen(g_out) <= PROTO_MAX_LINE + 1);
     ASSERT_EQ_INT(1, count_lines(g_out));
-    ASSERT_TRUE(starts_with(g_out, "100 OK HMIN=30 SCHEDULE=06:00,17:00 KEY0="));
+    ASSERT_TRUE(starts_with(g_out, "100 OK HMIN=30 HMAX=70 VOLUME=2 SCHEDULE=06:00,17:00 KEY0="));
     drop_root();
 }
 

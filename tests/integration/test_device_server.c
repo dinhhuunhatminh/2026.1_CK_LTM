@@ -201,7 +201,7 @@ static void test_full_session_over_tcp(void) {
     ASSERT_STR_EQ("100 OK\n", buf);
     snprintf(line, sizeof line, "%s STATUS\n", tok);
     ASSERT_TRUE(ask(fd, line, buf, sizeof buf, 1) > 0);
-    ASSERT_STR_EQ("100 OK power=OFF\n", buf);
+    ASSERT_TRUE(starts_with(buf, "100 OK power=OFF moisture="));
     snprintf(line, sizeof line, "%s PUMP 2\n", tok);
     ASSERT_TRUE(ask(fd, line, buf, sizeof buf, 1) > 0);
     ASSERT_STR_EQ("204 DEVICE OFF\n", buf);
@@ -222,7 +222,8 @@ static void test_pipelined_and_split_commands(void) {
     /* hai lệnh dính nhau trong một lần gửi -> hai phản hồi theo đúng thứ tự */
     snprintf(line, sizeof line, "%s STATUS\n%s INFO\n", tok, tok);
     ASSERT_TRUE(ask(fd, line, buf, sizeof buf, 2) > 0);
-    ASSERT_TRUE(starts_with(buf, "100 OK power=ON\n100 OK id=P01"));
+    ASSERT_TRUE(starts_with(buf, "100 OK power=ON moisture="));
+    ASSERT_TRUE(strstr(buf, "\n100 OK id=P01") != NULL);
 
     /* một lệnh gửi từng byte một -> vẫn chỉ một phản hồi */
     snprintf(line, sizeof line, "%s STATUS\r\n", tok); /* kết thúc bằng \r\n cũng được chấp nhận */
@@ -231,7 +232,7 @@ static void test_pipelined_and_split_commands(void) {
         pump(1);
     }
     ASSERT_TRUE(read_lines(fd, buf, sizeof buf, 1) > 0);
-    ASSERT_STR_EQ("100 OK power=ON\n", buf);
+    ASSERT_TRUE(starts_with(buf, "100 OK power=ON moisture="));
     net_close(fd);
     teardown();
 }

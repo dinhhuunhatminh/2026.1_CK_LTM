@@ -9,6 +9,7 @@
 #include <sys/types.h>
 
 #include "util.h"
+#include "device_pump.h"
 
 #define PARAMS_DETAIL_MAX 480 /* chừa chỗ cho "100 OK " để cả dòng không vượt 512 byte */
 
@@ -70,7 +71,11 @@ int device_init(device_t *d, const device_config_t *cfg, int64_t real_now_ms,
             return -2;
         }
     }
-    if (!loaded) {
+    if (d->type == DEV_PUMP && device_pump_init(d, real_now_ms) != 0) {
+        set_err(err, err_sz, "tham số bơm trong file trạng thái không hợp lệ%s", "");
+        return -2;
+    }
+    if (!loaded || d->type == DEV_PUMP) {
         if (d->state_dir[0] && store_save(&d->store, d->state_dir, d->id) != 0) {
             set_err(err, err_sz, "không ghi được file trạng thái trong: %s", d->state_dir);
             return -2;
@@ -107,7 +112,9 @@ void device_log(device_t *d, int64_t real_now_ms, log_source_t src, const char *
 int device_tick(device_t *d, int64_t real_now_ms) {
     int recorded;
     int64_t now;
-    if (!d || d->type != DEV_SENSOR || !d->power) return 0;
+    if (!d || !d->power) return 0;
+    if (d->type == DEV_PUMP) return device_pump_tick(d, real_now_ms);
+    if (d->type != DEV_SENSOR) return 0;
     now = simclock_now_sec(&d->clock, real_now_ms);
     if (now < d->sensor.updated_sec) return 0; /* không chạy lùi nếu đồng hồ thật bị chỉnh */
     recorded = sensor_tick(&d->sensor, now);
@@ -124,6 +131,11 @@ int device_tick(device_t *d, int64_t real_now_ms) {
 
 int device_poll_timeout(const device_t *d, int64_t real_now_ms, int requested_ms) {
     int wait = requested_ms < 0 || requested_ms > 1000 ? 1000 : requested_ms;
+    if (d && d->type == DEV_PUMP && d->power && d->pump_link.port) {
+        int64_t left = d->pump_next_check_ms - real_now_ms;
+        if (left < 0) left = 0;
+        if (left < wait) wait = (int)left;
+    }
     if (d && d->type == DEV_SENSOR && d->power) {
         int64_t ms = simclock_now_ms(&d->clock, real_now_ms);
         int64_t remaining = (int64_t)d->sensor.interval_min * 60 -
@@ -183,6 +195,12 @@ static int do_info(const device_t *d, int64_t now, char *out, size_t sz) {
 }
 
 static int do_status(const device_t *d, char *out, size_t sz) {
+    if (d->type == DEV_PUMP) {
+        return proto_format_replyf(out, sz, 100,
+            "power=%s moisture=%.3f sensor_code=%d watered=%.3f last_water=%lld",
+            d->power ? "ON" : "OFF", d->pump_moisture, d->pump_sensor_code,
+            d->pump.total_liters, (long long)(d->pump.has_watered ? d->pump.last_water_sec : -1));
+    }
     if (d->type == DEV_SENSOR) {
         sensor_sample_t s;
         sensor_latest(&d->sensor, &s);
@@ -200,8 +218,15 @@ static int do_params(const device_t *d, char *out, size_t sz) {
     detail[0] = '\0';
     for (int i = 0; i < d->store.count; i++) {
         char item[STORE_KEY_MAX + STORE_VAL_MAX + 3];
+        if (d->type == DEV_PUMP && strcmp(d->store.kv[i].key, "PUMP_APP_ID") == 0) continue;
+        const char *value = d->store.kv[i].value;
+        char endpoint[80];
+        if (d->type == DEV_PUMP && strcmp(d->store.kv[i].key, "SENSOR") == 0) {
+            snprintf(endpoint, sizeof endpoint, "%s:%d", d->pump_link.host, d->pump_link.port);
+            value = endpoint; /* mật khẩu cảm biến không xuất hiện trong PARAMS */
+        }
         int n = snprintf(item, sizeof item, "%s%s=%s", len ? " " : "",
-                         d->store.kv[i].key, d->store.kv[i].value);
+                         d->store.kv[i].key, value);
         if (n < 0 || len + (size_t)n > PARAMS_DETAIL_MAX) {
             break; /* hết chỗ trong một dòng: bỏ phần còn lại */
         }
@@ -214,6 +239,7 @@ static int do_params(const device_t *d, char *out, size_t sz) {
 static int do_power(device_t *d, const proto_cmd_t *cmd, const char *tag, int64_t now,
                     char *out, size_t sz) {
     int on = (strcmp(cmd->argv[0], "ON") == 0);
+    if (d->type == DEV_PUMP && on && !d->power) pump_resume(&d->pump, now);
     if (d->type == DEV_SENSOR && on && !d->power) {
         /* Không tạo mẫu hoặc làm đất suy giảm cho khoảng thời gian POWER OFF. */
         d->sensor.updated_sec = d->sensor.measured_sec = now;
@@ -377,6 +403,7 @@ int device_handle_line(device_t *d, const char *line, int64_t real_now_ms,
             return reply(out, out_sz, PROTO_DEVICE_OFF, NULL);
         }
         if (d->type == DEV_SENSOR) return do_sensor(d, &cmd, tag, now, out, out_sz);
+        if (d->type == DEV_PUMP) return device_pump_command(d, &cmd, tag, real_now_ms, out, out_sz);
         return reply(out, out_sz, PROTO_UNSUPPORTED, "not implemented yet");
     }
 }

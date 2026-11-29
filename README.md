@@ -66,6 +66,30 @@ theo thứ tự cũ đến mới để tương thích bộ đọc của controll
 `POWER OFF` tạm dừng mô phỏng đất và đo; `POWER ON` bắt đầu chu kỳ mới,
 giữ lịch sử cũ và không tạo mẫu cho khoảng thời gian tắt.
 
+Bơm tưới đã hỗ trợ `SET HMIN/HMAX/SCHEDULE/VOLUME/SENSOR` và `PUMP <lít>`.
+Ví dụ sau khi CONNECT vào bơm (thay `<token>` bằng token trả về):
+
+```text
+<token> SET SENSOR 127.0.0.1 7001 1234
+<token> SET SCHEDULE 06:00,17:00
+<token> SET HMIN 30
+<token> SET HMAX 70
+<token> SET VOLUME 2
+<token> PUMP 1.5
+```
+
+Bơm tự đọc cảm biến qua TCP khi controller tắt; tưới khi độ ẩm dưới HMIN hoặc
+đến giờ trong lịch và độ ẩm không vượt HMAX. Mỗi mốc lịch chỉ xét một lần/ngày UTC;
+`SET SCHEDULE NONE` bỏ lịch nhưng vẫn giữ cơ chế HMIN. Giữa hai lần tự động cần
+ít nhất 10 phút giả lập; tưới trực tiếp bỏ qua điều kiện này và bắt đầu lại cooldown
+cho lần tự động tiếp theo. `POWER OFF` dừng tưới, bật lại không tưới bù lịch đã qua.
+Một tick tự động (đọc + cấp nước) có tổng hạn chờ 1 giây thật. Nếu không xác nhận
+được phản hồi cấp nước, bơm ghi WARN, áp dụng cooldown và không tự gửi lại lệnh.
+`STATUS` có độ ẩm gần nhất, mã phản hồi cảm biến, tổng lít đã xác nhận và mốc tưới/
+thử tưới gần nhất (kể cả lần chưa xác nhận, dùng để tính cooldown).
+Địa chỉ cảm biến phải là IPv4 dạng số. Cấu hình và app_id riêng của bơm được lưu bền;
+mật khẩu cảm biến chỉ lưu trong file state quyền 0600, không trả qua PARAMS hoặc log.
+
 ## Cấu trúc thư mục
 
 ```
@@ -82,7 +106,7 @@ docs/      báo cáo, slide, test case
 - [x] Thiết kế kiến trúc và giao thức
 - [x] Khung dự án, Makefile, framework test
 - [x] Module `common` (linebuf, proto, util, simclock, log, netutil)
-- [ ] Phía thiết bị (đã xong: `session`, `store`, `device` + `server` poll với các lệnh chung, cảm biến `dev_sensor` đã tích hợp giao thức/server; còn `dev_pump`, `dev_fert`, `dev_light`)
+- [ ] Phía thiết bị (đã xong: `session`, `store`, `device` + `server` poll, cảm biến `dev_sensor` và bơm `dev_pump` đã tích hợp; còn `dev_fert`, `dev_light`)
 - [ ] Phía controller (đã xong: `appid`, `garden`, `scan`, `client`; còn menu CLI)
 - [ ] Integration test, test chịu tải
 - [ ] Báo cáo, slide

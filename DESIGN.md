@@ -279,6 +279,16 @@ sau mỗi lần tưới: FEED WATER tới cảm biến, ghi log
 chống tưới liên tục: giữa 2 lần tự động tối thiểu 10 phút giả lập
 ```
 
+Bơm đã triển khai: tối đa 16 mốc lịch, VOLUME/PUMP trong (0, 1000000] lít.
+Tick xét các mốc vừa đi qua trong ngày UTC hiện tại (để timescale cao không bỏ mốc),
+gộp lịch và ngưỡng thành một lần tưới, bỏ lịch thời gian tắt bằng cách đặt lại mốc
+khi POWER ON. Tưới trực tiếp không bị lịch/ngưỡng/cooldown chặn nhưng cũng bắt đầu
+cooldown 10 phút cho tự động. Mốc bị HMAX/cooldown chặn được coi là đã xét.
+DATA và FEED WATER dùng chung deadline CLOCK_MONOTONIC 1 giây/tick; token được
+xác thực lại một lần khi nhận 201. Không thử lại FEED sau EOF/timeout vì không thể
+biết cảm biến đã cấp nước chưa; áp dụng cooldown và chỉ cộng tổng lít khi nhận 100.
+App_id của bơm là hex ngẫu nhiên 16 ký tự lưu trong state, được dùng lại sau restart.
+
 **Bón phân** – nếu `N < Nmin` hoặc `P < Pmin` hoặc `K < Kmin`: bón một lần với nồng độ `C` g/l và `V` lít nước; lượng phân = `C*V` gam chia theo `NPK_RATIO`; gọi `FEED NPK` + `FEED WATER V` tới cảm biến. Cũng có cooldown 10 phút giả lập.
 
 **Đèn** – `light_is_on(now, schedule)` kiểm tra giờ hiện tại thuộc khung nào (xử lý khung qua nửa đêm). Khi trạng thái đổi → ghi log. Lệnh `LIGHT ON|OFF` đặt `override` đến khi chuyển mốc lịch tiếp theo.

@@ -132,7 +132,7 @@ static void test_scan_connect_commands_and_garden_persist(void) {
 
     ASSERT_EQ_INT(PROTO_OK, dev_send_cmd(&conn, "POWER OFF", &rep));
     ASSERT_EQ_INT(PROTO_OK, dev_send_cmd(&conn, "STATUS", &rep));
-    ASSERT_STR_EQ("power=OFF", rep.detail);
+    ASSERT_TRUE(strstr(rep.detail, "power=OFF moisture=") == rep.detail);
 
     ASSERT_EQ_INT(PROTO_OK, dev_send_cmd(&conn, "POWER ON", &rep));
     ASSERT_EQ_INT(PROTO_MULTI, dev_send_cmd(&conn, "LOG 5", &rep));

@@ -15,7 +15,8 @@
  *   <token> LOG [n]               -> 150 LOG <N> + N dòng
  *
  * SENSOR hỗ trợ SET INTERVAL, DATA, HISTORY, FEED WATER/NPK.
- * Lệnh riêng PUMP/FERT/LIGHT sẽ được bổ sung ở các commit tiếp theo.
+ * PUMP hỗ trợ SET HMIN/HMAX/SCHEDULE/VOLUME/SENSOR và PUMP <lít>.
+ * Lệnh riêng FERT/LIGHT sẽ được bổ sung ở các commit tiếp theo.
  */
 #ifndef DEVICE_H
 #define DEVICE_H
@@ -29,6 +30,8 @@
 #include "simclock.h"
 #include "store.h"
 #include "dev_sensor.h"
+#include "dev_pump.h"
+#include "pump_link.h"
 
 #define DEVICE_VERSION        "1.0"
 #define DEVICE_ID_MAX         16
@@ -56,6 +59,11 @@ typedef struct {
     logger_t   log;
     simclock_t clock;
     sensor_t   sensor;
+    pump_t     pump;
+    pump_link_t pump_link;
+    int64_t    pump_next_check_ms;
+    double     pump_moisture; /* -1 nếu chưa đọc được cảm biến */
+    int        pump_sensor_code;
     int        power;   /* 1 = bật, 0 = tắt */
     int64_t    start_sim_sec;
     char       state_dir[DEVICE_PATH_MAX];
@@ -85,7 +93,7 @@ int device_handle_line(device_t *d, const char *line, int64_t real_now_ms,
 /* Ghi một dòng log với giờ giả lập ứng với real_now_ms. msg không được là định dạng printf. */
 void device_log(device_t *d, int64_t real_now_ms, log_source_t src, const char *msg);
 
-/* Chạy đo định kỳ kể cả không có client; trả số mẫu mới giữ lại, 0 nếu tắt/không SENSOR. */
+/* Chạy tự động khi không có client: SENSOR trả số mẫu, PUMP trả số lần tưới (0/1). */
 int device_tick(device_t *d, int64_t real_now_ms);
 
 /* Giới hạn timeout poll theo mốc đo kế tiếp và tối đa 1 giây thật. */
