@@ -160,5 +160,5 @@ Tuần 4: đã tích hợp bộ bón phân NPK và đèn quang hợp với serve
 - [x] Module `common` (linebuf, proto, util, simclock, log, netutil)
 - [x] Phía thiết bị (`session`, `store`, `device` + `server` poll; đã tích hợp đủ cảm biến, bơm, bón phân NPK và đèn quang hợp)
 - [x] Phía controller (`appid`, `garden`, `scan`, `client`, menu CLI quản lý vườn, quét/kết nối và thiết lập/điều khiển thiết bị)
-- [ ] Integration test, test chịu tải
+- [x] Integration test, test chịu tải (`tests/integration/test_controller_device.c`, `tests/load/loadtest.c`, hướng dẫn tại `docs/DEMO_VA_KIEM_THU.md`)
 - [ ] Báo cáo, slide
