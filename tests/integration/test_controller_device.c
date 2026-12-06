@@ -279,10 +279,192 @@ static void test_menu_scan_connect_and_reauth_with_real_device(void) {
     stop_real_device();
 }
 
+typedef struct {
+    server_t     srv;
+    volatile int running;
+    pthread_t    th;
+} bg_srv_t;
+
+static void *bg_server_loop(void *arg) {
+    bg_srv_t *bg = (bg_srv_t *)arg;
+    while (bg->running) {
+        server_step(&bg->srv, 5);
+    }
+    return NULL;
+}
+
+static void test_menu_fert_with_real_device(void) {
+    device_t s_dev;
+    bg_srv_t s_bg;
+    device_config_t scfg;
+    char ctrl_dir[160], in_path[180], out_path[180];
+    char out_buf[16384];
+    FILE *fin, *fout;
+    menu_t m;
+    size_t n;
+
+    ASSERT_EQ_INT(0, start_real_device(DEV_FERT, "F01", "1234"));
+    memset(&scfg, 0, sizeof scfg);
+    scfg.type = DEV_SENSOR;
+    snprintf(scfg.id, sizeof scfg.id, "S01");
+    snprintf(scfg.password, sizeof scfg.password, "1234");
+    snprintf(scfg.state_dir, sizeof scfg.state_dir, "%s/s_state", g_root);
+    snprintf(scfg.log_dir, sizeof scfg.log_dir, "%s/s_log", g_root);
+    scfg.timescale = 1.0;
+    ASSERT_EQ_INT(0, device_init(&s_dev, &scfg, 1700000000000LL, NULL, 0));
+    ASSERT_EQ_INT(0, server_open(&s_bg.srv, &s_dev, "127.0.0.1", 0, -1));
+    s_bg.running = 1;
+    ASSERT_EQ_INT(0, pthread_create(&s_bg.th, NULL, bg_server_loop, &s_bg));
+
+    snprintf(ctrl_dir, sizeof ctrl_dir, "%s/fert_ctrl", g_root);
+    snprintf(in_path, sizeof in_path, "%s/fert_in.txt", g_root);
+    snprintf(out_path, sizeof out_path, "%s/fert_out.txt", g_root);
+
+    /*
+     * Kịch bản menu với FERT thật + SENSOR thật:
+     *   - Tạo vườn #1 -> quét UDP lấy F01 -> vào thiết bị F01
+     *   - Kết nối mật khẩu "1234"
+     *   - Thiết lập thông số hợp lệ: NMIN=55, CONC=6, VOLUME=1, NPK_RATIO=2:1:3, SENSOR
+     *   - Thử thông số sai (NMIN=-5) -> nhận 202 BAD ARGUMENT
+     *   - Bón phân trực tiếp (f) -> 100 OK npk_code=100 water_code=100
+     *   - Xem STATUS, PARAMS, LOG 5
+     *   - POWER OFF -> thử bón trực tiếp (f) -> 204 DEVICE OFF -> POWER ON
+     */
+    fin = fopen(in_path, "w");
+    ASSERT_NOT_NULL(fin);
+    fprintf(fin,
+            "1\n3\nVườn Bón Phân\nHoa hồng\n25\n\n0\n"
+            "2\n1\n"
+            "3\n1\n"
+            "a\n1234\n"
+            "e\n1\n55\n"
+            "e\n4\n6\n"
+            "e\n5\n1\n"
+            "e\n6\n2:1:3\n"
+            "e\n7\n127.0.0.1\n%d\n1234\n"
+            "e\n1\n-5\n"
+            "f\n"
+            "d\n2\n"
+            "d\n3\n"
+            "g\n5\n"
+            "c\nOFF\n"
+            "f\n"
+            "c\nON\n"
+            "0\n0\n",
+            s_bg.srv.tcp_port);
+    fclose(fin);
+
+    fin = fopen(in_path, "r");
+    fout = fopen(out_path, "w");
+    ASSERT_NOT_NULL(fin);
+    ASSERT_NOT_NULL(fout);
+    ASSERT_EQ_INT(0, menu_init(&m, ctrl_dir, fin, fout));
+    menu_set_net_config(&m, "127.0.0.1", g_srv.scan_port, 150, 2000);
+    ASSERT_EQ_INT(0, menu_run(&m));
+    fclose(fin);
+    fclose(fout);
+
+    fout = fopen(out_path, "r");
+    ASSERT_NOT_NULL(fout);
+    n = fread(out_buf, 1, sizeof(out_buf) - 1, fout);
+    out_buf[n] = '\0';
+    fclose(fout);
+
+    ASSERT_TRUE(strstr(out_buf, "Đã thêm thiết bị F01 (FERT)") != NULL);
+    ASSERT_TRUE(strstr(out_buf, "Kết nối thành công tới F01 (FERT)") != NULL);
+    ASSERT_TRUE(strstr(out_buf, "Lỗi [202]") != NULL);
+    ASSERT_TRUE(strstr(out_buf, "npk_code=100 water_code=100") != NULL);
+    ASSERT_TRUE(strstr(out_buf, "added_N=2.000 added_P=1.000 added_K=3.000") != NULL);
+    ASSERT_TRUE(strstr(out_buf, "NMIN=55") != NULL);
+    ASSERT_TRUE(strstr(out_buf, "NPK_RATIO=2:1:3") != NULL);
+    ASSERT_TRUE(strstr(out_buf, "Phản hồi [150 LOG]") != NULL);
+    ASSERT_TRUE(strstr(out_buf, "Lỗi [204]") != NULL);
+
+    s_bg.running = 0;
+    pthread_join(s_bg.th, NULL);
+    server_close(&s_bg.srv);
+    stop_real_device();
+}
+
+static void test_menu_light_with_real_device(void) {
+    char ctrl_dir[160], in_path[180], out_path[180];
+    char out_buf[16384];
+    FILE *fin, *fout;
+    menu_t m;
+    size_t n;
+
+    ASSERT_EQ_INT(0, start_real_device(DEV_LIGHT, "L01", "1234"));
+    snprintf(ctrl_dir, sizeof ctrl_dir, "%s/light_ctrl", g_root);
+    snprintf(in_path, sizeof in_path, "%s/light_in.txt", g_root);
+    snprintf(out_path, sizeof out_path, "%s/light_out.txt", g_root);
+
+    /*
+     * Kịch bản menu với LIGHT thật:
+     *   - Tạo vườn #1 -> quét UDP lấy L01 -> vào thiết bị L01
+     *   - Kết nối mật khẩu "1234"
+     *   - Thiết lập WATT=150, SCHEDULE=06:00-10:00,22:00-02:00
+     *   - Thử WATT=999 -> nhận 202 BAD ARGUMENT
+     *   - Bật đèn trực tiếp (LIGHT ON) -> xem STATUS (light=ON override=ON)
+     *   - Tắt đèn trực tiếp (LIGHT OFF) -> xem STATUS (light=OFF)
+     *   - Xem PARAMS, LOG 5
+     *   - POWER OFF -> thử LIGHT ON -> nhận 204 DEVICE OFF -> POWER ON
+     */
+    fin = fopen(in_path, "w");
+    ASSERT_NOT_NULL(fin);
+    fputs("1\n3\nVườn Đèn\nLan\n15\n\n0\n"
+          "2\n1\n"
+          "3\n1\n"
+          "a\n1234\n"
+          "e\n1\n150\n"
+          "e\n2\n06:00-10:00,22:00-02:00\n"
+          "e\n1\n999\n"
+          "f\nON\n"
+          "d\n2\n"
+          "f\nOFF\n"
+          "d\n2\n"
+          "d\n3\n"
+          "g\n5\n"
+          "c\nOFF\n"
+          "f\nON\n"
+          "c\nON\n"
+          "0\n0\n", fin);
+    fclose(fin);
+
+    fin = fopen(in_path, "r");
+    fout = fopen(out_path, "w");
+    ASSERT_NOT_NULL(fin);
+    ASSERT_NOT_NULL(fout);
+    ASSERT_EQ_INT(0, menu_init(&m, ctrl_dir, fin, fout));
+    menu_set_net_config(&m, "127.0.0.1", g_srv.scan_port, 150, 1000);
+    ASSERT_EQ_INT(0, menu_run(&m));
+    fclose(fin);
+    fclose(fout);
+
+    fout = fopen(out_path, "r");
+    ASSERT_NOT_NULL(fout);
+    n = fread(out_buf, 1, sizeof(out_buf) - 1, fout);
+    out_buf[n] = '\0';
+    fclose(fout);
+
+    ASSERT_TRUE(strstr(out_buf, "Đã thêm thiết bị L01 (LIGHT)") != NULL);
+    ASSERT_TRUE(strstr(out_buf, "Kết nối thành công tới L01 (LIGHT)") != NULL);
+    ASSERT_TRUE(strstr(out_buf, "Lỗi [202]") != NULL);
+    ASSERT_TRUE(strstr(out_buf, "light=ON watt=150.000 override=ON") != NULL);
+    ASSERT_TRUE(strstr(out_buf, "light=OFF watt=150.000 override=ON") != NULL);
+    ASSERT_TRUE(strstr(out_buf, "WATT=150") != NULL);
+    ASSERT_TRUE(strstr(out_buf, "SCHEDULE=06:00-10:00,22:00-02:00") != NULL);
+    ASSERT_TRUE(strstr(out_buf, "Phản hồi [150 LOG]") != NULL);
+    ASSERT_TRUE(strstr(out_buf, "Lỗi [204]") != NULL);
+
+    stop_real_device();
+}
+
 int main(void) {
     printf("test_controller_device\n");
     RUN_TEST(test_scan_connect_commands_and_garden_persist);
     RUN_TEST(test_passwd_change_revokes_other_app_token);
     RUN_TEST(test_menu_scan_connect_and_reauth_with_real_device);
+    RUN_TEST(test_menu_fert_with_real_device);
+    RUN_TEST(test_menu_light_with_real_device);
     return MT_SUMMARY();
 }
