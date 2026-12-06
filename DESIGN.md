@@ -310,6 +310,21 @@ SENSOR chỉ nhận IPv4 dạng số; mật khẩu không xuất hiện trong PA
 
 **Đèn** – `light_is_on(now, schedule)` kiểm tra giờ hiện tại thuộc khung nào (xử lý khung qua nửa đêm). Khi trạng thái đổi → ghi log. Lệnh `LIGHT ON|OFF` đặt `override` đến khi chuyển mốc lịch tiếp theo.
 
+LIGHT đã triển khai bằng `dev_light` (logic thuần) và `device_light` (adapter).
+WATT [0,400], mặc định 100; SCHEDULE mặc định 06:00-10:00, tối đa 8 khung.
+Khung [đầu,cuối), giờ UTC; chấp nhận qua nửa đêm và chồng nhau (hợp các khung),
+từ chối đầu=cuối và khung trùng. NONE nghĩa là không bật theo lịch.
+LIGHT ON/OFF ghi đè tới mốc bắt đầu/kết thúc kế tiếp của bất kỳ khung nào,
+kể cả mốc không đổi trạng thái của hợp lịch; đặt ngay mốc thì giữ tới mốc sau.
+NONE không có mốc nên override giữ tới đổi lịch/nguồn/restart.
+SET SCHEDULE hủy override và tính lại ngay; SET WATT giữ override.
+POWER OFF tắt đầu ra và hủy override, POWER ON áp dụng trạng thái lịch tại giờ
+hiện tại; lặp POWER cùng trạng thái giữ override. Restart khôi phục WATT/SCHEDULE,
+không khôi phục override. WATT=0 hợp lệ với đầu ra ON (công suất phát bằng 0).
+Tick từ chối thời gian lùi; bước nhảy tới tương lai áp dụng trạng thái đích.
+Poll timeout được rút ngắn tới mốc lịch theo timescale, tối đa 1 giây thật.
+STATUS gồm power/light/watt/override/until; log ghi thay đổi tự động và lệnh CMD.
+
 Nếu thiết bị `POWER OFF`: không chạy quy tắc tự động, từ chối lệnh vận hành bằng `204`, nhưng vẫn trả lời `INFO`, `STATUS`, `PARAMS`, `LOG`, `POWER`, `PASSWD`.
 Nếu bơm/bón phân không liên lạc được cảm biến: ghi log `WARN sensor unreachable`, bỏ qua tick, thử lại tick sau (không chặn quá 1 giây nhờ timeout kết nối).
 

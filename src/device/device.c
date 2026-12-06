@@ -11,6 +11,7 @@
 #include "util.h"
 #include "device_pump.h"
 #include "device_fert.h"
+#include "device_light.h"
 
 #define PARAMS_DETAIL_MAX 480 /* chừa chỗ cho "100 OK " để cả dòng không vượt 512 byte */
 
@@ -80,7 +81,11 @@ int device_init(device_t *d, const device_config_t *cfg, int64_t real_now_ms,
         set_err(err, err_sz, "tham số bón phân trong file trạng thái không hợp lệ%s", "");
         return -2;
     }
-    if (!loaded || d->type == DEV_PUMP || d->type == DEV_FERT) {
+    if (d->type == DEV_LIGHT && device_light_init(d, real_now_ms) != 0) {
+        set_err(err, err_sz, "tham số đèn trong file trạng thái không hợp lệ%s", "");
+        return -2;
+    }
+    if (!loaded || d->type == DEV_PUMP || d->type == DEV_FERT || d->type == DEV_LIGHT) {
         if (d->state_dir[0] && store_save(&d->store, d->state_dir, d->id) != 0) {
             set_err(err, err_sz, "không ghi được file trạng thái trong: %s", d->state_dir);
             return -2;
@@ -120,6 +125,7 @@ int device_tick(device_t *d, int64_t real_now_ms) {
     if (!d || !d->power) return 0;
     if (d->type == DEV_PUMP) return device_pump_tick(d, real_now_ms);
     if (d->type == DEV_FERT) return device_fert_tick(d, real_now_ms);
+    if (d->type == DEV_LIGHT) return device_light_tick(d, real_now_ms);
     if (d->type != DEV_SENSOR) return 0;
     now = simclock_now_sec(&d->clock, real_now_ms);
     if (now < d->sensor.updated_sec) return 0; /* không chạy lùi nếu đồng hồ thật bị chỉnh */
@@ -137,6 +143,14 @@ int device_tick(device_t *d, int64_t real_now_ms) {
 
 int device_poll_timeout(const device_t *d, int64_t real_now_ms, int requested_ms) {
     int wait = requested_ms < 0 || requested_ms > 1000 ? 1000 : requested_ms;
+    if (d && d->type == DEV_LIGHT && d->power) {
+        int64_t ms = simclock_now_ms(&d->clock, real_now_ms);
+        int64_t boundary = light_next_boundary(&d->light, ms / 1000);
+        if (boundary >= 0) {
+            int64_t delay = simclock_to_real_ms(&d->clock, (boundary - ms / 1000) * 1000 - ms % 1000);
+            if (delay < wait) wait = (int)delay;
+        }
+    }
     if (d && d->type == DEV_FERT && d->power && d->fert_link.port) {
         int64_t left = d->fert_next_check_ms - real_now_ms;
         if (left < 0) left = 0;
@@ -206,6 +220,12 @@ static int do_info(const device_t *d, int64_t now, char *out, size_t sz) {
 }
 
 static int do_status(const device_t *d, char *out, size_t sz) {
+    if (d->type == DEV_LIGHT) {
+        return proto_format_replyf(out, sz, 100, "power=%s light=%s watt=%.3f override=%s until=%lld",
+            d->power ? "ON" : "OFF", d->light.on ? "ON" : "OFF", d->light.watt,
+            d->light.override_active ? "ON" : "OFF",
+            (long long)(d->light.override_active ? d->light.override_until_sec : -1));
+    }
     if (d->type == DEV_FERT) {
         return proto_format_replyf(out, sz, 100,
             "power=%s N=%.3f P=%.3f K=%.3f sensor_code=%d npk_code=%d water_code=%d "
@@ -261,6 +281,7 @@ static int do_params(const device_t *d, char *out, size_t sz) {
 static int do_power(device_t *d, const proto_cmd_t *cmd, const char *tag, int64_t now,
                     char *out, size_t sz) {
     int on = (strcmp(cmd->argv[0], "ON") == 0);
+    if (d->type == DEV_LIGHT && on != d->power) device_light_power(d, on, now);
     if (d->type == DEV_PUMP && on && !d->power) pump_resume(&d->pump, now);
     if (d->type == DEV_SENSOR && on && !d->power) {
         /* Không tạo mẫu hoặc làm đất suy giảm cho khoảng thời gian POWER OFF. */
@@ -428,6 +449,7 @@ int device_handle_line(device_t *d, const char *line, int64_t real_now_ms,
         if (d->type == DEV_SENSOR) return do_sensor(d, &cmd, tag, now, out, out_sz);
         if (d->type == DEV_PUMP) return device_pump_command(d, &cmd, tag, real_now_ms, out, out_sz);
         if (d->type == DEV_FERT) return device_fert_command(d, &cmd, tag, real_now_ms, out, out_sz);
+        if (d->type == DEV_LIGHT) return device_light_command(d, &cmd, tag, real_now_ms, out, out_sz);
         return reply(out, out_sz, PROTO_UNSUPPORTED, "not implemented yet");
     }
 }

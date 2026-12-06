@@ -116,6 +116,29 @@ Lượng cấp chỉ xuất hiện ở DATA cảm biến từ mẫu đo kế ti�
 Cấu hình và app_id được lưu qua restart; tổng lượng/cooldown là trạng thái trong RAM,
 được đặt lại khi khởi động. Không trả mật khẩu cảm biến qua PARAMS hoặc log.
 
+Đèn quang hợp đã hỗ trợ `SET WATT <0..400>`,
+`SET SCHEDULE <HH:MM-HH:MM[,...]|NONE>` và `LIGHT ON|OFF`. Ví dụ sau CONNECT:
+
+```text
+<token> SET WATT 150
+<token> SET SCHEDULE 06:00-10:00,22:00-02:00
+<token> LIGHT ON
+<token> STATUS
+```
+
+Lịch dùng giờ giả lập UTC, tối đa 8 khung; thời điểm bắt đầu được tính vào khung,
+thời điểm kết thúc không tính. Cho phép qua nửa đêm và chồng nhau; đầu bằng cuối
+hoặc khung trùng bị từ chối. `NONE` tắt theo lịch. Điều khiển trực tiếp ghi đè tới
+mốc đầu/cuối kế tiếp của bất kỳ khung nào; nếu `NONE` thì giữ tới khi đổi lịch,
+đổi nguồn hoặc khởi động lại. Đổi lịch hủy override và áp dụng ngay; đổi WATT giữ
+override. `POWER OFF` tắt đèn và hủy override, `POWER ON` áp dụng lịch hiện tại.
+Lặp lại POWER với cùng trạng thái không hủy override. Sau restart chỉ nạp công suất
+và lịch, không phục hồi override. WATT=0 hợp lệ, kể cả trạng thái LIGHT ON.
+`STATUS` trả `power`, `light`, `watt`, `override`, `until` (-1 khi không có hạn).
+Server vẫn chạy lịch khi controller tắt; bước nhảy thời gian áp dụng trạng thái đích,
+không phát lại các lần bật/tắt đã qua. Log ghi khi trạng thái tự động đổi và khi
+người dùng cấu hình/điều khiển.
+
 ## Cấu trúc thư mục
 
 ```
@@ -129,13 +152,13 @@ docs/      báo cáo, slide, test case
 
 ## Tiến độ
 
-Tuần 4: đã tích hợp bộ bón phân NPK (`dev_fert`, `device_fert`) với server và
-cảm biến TCP, gồm bón tự động/trực tiếp, lưu cấu hình, log và test.
+Tuần 4: đã tích hợp bộ bón phân NPK và đèn quang hợp với server, gồm tự động,
+điều khiển trực tiếp, lưu cấu hình, log, unit test và integration test.
 
 - [x] Thiết kế kiến trúc và giao thức
 - [x] Khung dự án, Makefile, framework test
 - [x] Module `common` (linebuf, proto, util, simclock, log, netutil)
-- [ ] Phía thiết bị (đã xong: `session`, `store`, `device` + `server` poll, cảm biến `dev_sensor`, bơm `dev_pump`, bón phân `dev_fert` đã tích hợp; còn `dev_light`)
+- [x] Phía thiết bị (`session`, `store`, `device` + `server` poll; đã tích hợp đủ cảm biến, bơm, bón phân NPK và đèn quang hợp)
 - [x] Phía controller (`appid`, `garden`, `scan`, `client`, menu CLI quản lý vườn, quét/kết nối và thiết lập/điều khiển thiết bị)
 - [ ] Integration test, test chịu tải
 - [ ] Báo cáo, slide

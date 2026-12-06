@@ -16,7 +16,8 @@
  *
  * SENSOR hỗ trợ SET INTERVAL, DATA, HISTORY, FEED WATER/NPK.
  * PUMP hỗ trợ SET HMIN/HMAX/SCHEDULE/VOLUME/SENSOR và PUMP <lít>.
- * FERT hỗ trợ các tham số NPK, SENSOR và FERTILIZE; LIGHT chưa tích hợp.
+ * FERT hỗ trợ các tham số NPK, SENSOR và FERTILIZE.
+ * LIGHT hỗ trợ SET WATT/SCHEDULE và LIGHT ON/OFF.
  */
 #ifndef DEVICE_H
 #define DEVICE_H
@@ -33,6 +34,7 @@
 #include "dev_pump.h"
 #include "pump_link.h"
 #include "dev_fert.h"
+#include "dev_light.h"
 
 #define DEVICE_VERSION        "1.0"
 #define DEVICE_ID_MAX         16
@@ -71,6 +73,7 @@ typedef struct {
     double     fert_n, fert_p, fert_k; /* mẫu gần nhất, -1 nếu chưa đọc được */
     int        fert_sensor_code;
     int        fert_npk_code, fert_water_code; /* 0 = chưa gửi ở lần thử gần nhất */
+    light_t    light;
     int        power;   /* 1 = bật, 0 = tắt */
     int64_t    start_sim_sec;
     char       state_dir[DEVICE_PATH_MAX];
