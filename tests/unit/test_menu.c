@@ -318,7 +318,9 @@ static void test_all_device_types_menus_and_203_unsupported(void) {
     srv.tcp_fd = net_tcp_listen("127.0.0.1", 0, 16);
     ASSERT_TRUE(srv.tcp_fd >= 0);
     port = net_bound_port(srv.tcp_fd);
-    srv.max_reqs = 20;
+    /* SENSOR 4 + PUMP 11 + FERT 2 + LIGHT 2; SENSOR f không gửi lệnh mạng.
+     * Đợi 20 yêu cầu sẽ treo pthread_join vì kịch bản chỉ gửi 19. */
+    srv.max_reqs = 19;
 
     /* Tạo sẵn 1 vườn chứa đủ 4 loại thiết bị (SENSOR, PUMP, FERT, LIGHT) đã có token */
     garden_list_init(&list);

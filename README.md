@@ -103,6 +103,11 @@ docs/      báo cáo, slide, test case
 
 ## Tiến độ
 
+Tuần 4: đã bổ sung lõi bón phân NPK thuần (`dev_fert`) và unit test:
+kiểm tra cấu hình, tính lượng phân/nước, ngưỡng N/P/K và cooldown 10 phút giả lập.
+Phần tích hợp FERT với cảm biến và server sẽ thực hiện ở commit tiếp theo;
+hiện các lệnh riêng của FERT vẫn chưa hoạt động trên `device_sim`.
+
 - [x] Thiết kế kiến trúc và giao thức
 - [x] Khung dự án, Makefile, framework test
 - [x] Module `common` (linebuf, proto, util, simclock, log, netutil)
