@@ -5,6 +5,7 @@
 #include "util.h"
 #include <arpa/inet.h>
 #include <errno.h>
+#include <math.h>
 #include <poll.h>
 #include <stdio.h>
 #include <string.h>
@@ -127,4 +128,33 @@ int pump_link_read(pump_link_t *link, double *moisture) {
 
 int pump_link_water(pump_link_t *link, double liters) {
     return pump_link_water_before(link, liters, pump_link_now_ms() + 1000);
+}
+
+int pump_link_nutrients_before(pump_link_t *link, double *n, double *p, double *k, int64_t deadline) {
+    proto_reply_t reply;
+    double values[3] = {0}; int found[3] = {0};
+    if (!n || !p || !k) return 999;
+    int code = request(link, "DATA", &reply, deadline);
+    if (code != 100) return code;
+    char *save = NULL;
+    for (char *field = strtok_r(reply.detail, " ", &save); field; field = strtok_r(NULL, " ", &save)) {
+        const char *names[] = {"N=", "P=", "K="};
+        for (int i = 0; i < 3; i++) {
+            if (strncmp(field, names[i], 2) == 0) {
+                if (found[i] || util_parse_double(field + 2, 0, 100, &values[i]) != 0) return 999;
+                found[i] = 1;
+            }
+        }
+    }
+    if (!found[0] || !found[1] || !found[2]) return 999;
+    *n = values[0]; *p = values[1]; *k = values[2];
+    return 100;
+}
+
+int pump_link_feed_npk_before(pump_link_t *link, double n, double p, double k, int64_t deadline) {
+    char command[128]; proto_reply_t reply;
+    if (!isfinite(n) || !isfinite(p) || !isfinite(k) || n < 0 || p < 0 || k < 0 ||
+        n > 1e12 || p > 1e12 || k > 1e12) return 202;
+    snprintf(command, sizeof command, "FEED NPK %.17g %.17g %.17g", n, p, k);
+    return request(link, command, &reply, deadline);
 }

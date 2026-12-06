@@ -90,6 +90,32 @@ thử tưới gần nhất (kể cả lần chưa xác nhận, dùng để tính
 Địa chỉ cảm biến phải là IPv4 dạng số. Cấu hình và app_id riêng của bơm được lưu bền;
 mật khẩu cảm biến chỉ lưu trong file state quyền 0600, không trả qua PARAMS hoặc log.
 
+Bộ bón phân đã hỗ trợ `SET NMIN/PMIN/KMIN/CONC/VOLUME/NPK_RATIO/SENSOR`
+và `FERTILIZE`. Sau CONNECT tới F01, có thể chạy:
+
+```text
+<token> SET SENSOR 127.0.0.1 7001 1234
+<token> SET NMIN 55
+<token> SET CONC 6
+<token> SET VOLUME 1
+<token> SET NPK_RATIO 2:1:3
+<token> FERTILIZE
+<token> STATUS
+```
+
+FERT tự đọc N/P/K qua TCP kể cả khi controller tắt; bón khi một chỉ số thấp hơn
+ngưỡng tương ứng. Mỗi lần thử cấp phân bắt đầu cooldown 10 phút giả lập;
+bón trực tiếp bỏ qua điều kiện/ngưỡng/cooldown và bắt đầu lại cooldown tự động.
+Mỗi tick đọc + cấp NPK + cấp nước có deadline tổng 1 giây thật.
+Hai lệnh cấp không nguyên tử: chỉ gửi nước sau khi NPK được xác nhận.
+Nếu mất phản hồi hoặc bị từ chối, ghi WARN và không tự gửi lại liều;
+`STATUS` có `npk_code`/`water_code` (0 = chưa gửi ở lần thử gần nhất),
+tổng từng chất/nước đã xác nhận và `last_attempt` dùng để tính cooldown.
+Mẫu N/P/K hiển thị là mẫu đọc gần nhất, có thể cũ khi cảm biến mất kết nối.
+Lượng cấp chỉ xuất hiện ở DATA cảm biến từ mẫu đo kế tiếp.
+Cấu hình và app_id được lưu qua restart; tổng lượng/cooldown là trạng thái trong RAM,
+được đặt lại khi khởi động. Không trả mật khẩu cảm biến qua PARAMS hoặc log.
+
 ## Cấu trúc thư mục
 
 ```
@@ -103,15 +129,13 @@ docs/      báo cáo, slide, test case
 
 ## Tiến độ
 
-Tuần 4: đã bổ sung lõi bón phân NPK thuần (`dev_fert`) và unit test:
-kiểm tra cấu hình, tính lượng phân/nước, ngưỡng N/P/K và cooldown 10 phút giả lập.
-Phần tích hợp FERT với cảm biến và server sẽ thực hiện ở commit tiếp theo;
-hiện các lệnh riêng của FERT vẫn chưa hoạt động trên `device_sim`.
+Tuần 4: đã tích hợp bộ bón phân NPK (`dev_fert`, `device_fert`) với server và
+cảm biến TCP, gồm bón tự động/trực tiếp, lưu cấu hình, log và test.
 
 - [x] Thiết kế kiến trúc và giao thức
 - [x] Khung dự án, Makefile, framework test
 - [x] Module `common` (linebuf, proto, util, simclock, log, netutil)
-- [ ] Phía thiết bị (đã xong: `session`, `store`, `device` + `server` poll, cảm biến `dev_sensor` và bơm `dev_pump` đã tích hợp; còn `dev_fert`, `dev_light`)
+- [ ] Phía thiết bị (đã xong: `session`, `store`, `device` + `server` poll, cảm biến `dev_sensor`, bơm `dev_pump`, bón phân `dev_fert` đã tích hợp; còn `dev_light`)
 - [x] Phía controller (`appid`, `garden`, `scan`, `client`, menu CLI quản lý vườn, quét/kết nối và thiết lập/điều khiển thiết bị)
 - [ ] Integration test, test chịu tải
 - [ ] Báo cáo, slide

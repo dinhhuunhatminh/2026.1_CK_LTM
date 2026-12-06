@@ -10,6 +10,7 @@
 
 #include "util.h"
 #include "device_pump.h"
+#include "device_fert.h"
 
 #define PARAMS_DETAIL_MAX 480 /* chừa chỗ cho "100 OK " để cả dòng không vượt 512 byte */
 
@@ -75,7 +76,11 @@ int device_init(device_t *d, const device_config_t *cfg, int64_t real_now_ms,
         set_err(err, err_sz, "tham số bơm trong file trạng thái không hợp lệ%s", "");
         return -2;
     }
-    if (!loaded || d->type == DEV_PUMP) {
+    if (d->type == DEV_FERT && device_fert_init(d, real_now_ms) != 0) {
+        set_err(err, err_sz, "tham số bón phân trong file trạng thái không hợp lệ%s", "");
+        return -2;
+    }
+    if (!loaded || d->type == DEV_PUMP || d->type == DEV_FERT) {
         if (d->state_dir[0] && store_save(&d->store, d->state_dir, d->id) != 0) {
             set_err(err, err_sz, "không ghi được file trạng thái trong: %s", d->state_dir);
             return -2;
@@ -114,6 +119,7 @@ int device_tick(device_t *d, int64_t real_now_ms) {
     int64_t now;
     if (!d || !d->power) return 0;
     if (d->type == DEV_PUMP) return device_pump_tick(d, real_now_ms);
+    if (d->type == DEV_FERT) return device_fert_tick(d, real_now_ms);
     if (d->type != DEV_SENSOR) return 0;
     now = simclock_now_sec(&d->clock, real_now_ms);
     if (now < d->sensor.updated_sec) return 0; /* không chạy lùi nếu đồng hồ thật bị chỉnh */
@@ -131,6 +137,11 @@ int device_tick(device_t *d, int64_t real_now_ms) {
 
 int device_poll_timeout(const device_t *d, int64_t real_now_ms, int requested_ms) {
     int wait = requested_ms < 0 || requested_ms > 1000 ? 1000 : requested_ms;
+    if (d && d->type == DEV_FERT && d->power && d->fert_link.port) {
+        int64_t left = d->fert_next_check_ms - real_now_ms;
+        if (left < 0) left = 0;
+        if (left < wait) wait = (int)left;
+    }
     if (d && d->type == DEV_PUMP && d->power && d->pump_link.port) {
         int64_t left = d->pump_next_check_ms - real_now_ms;
         if (left < 0) left = 0;
@@ -195,6 +206,15 @@ static int do_info(const device_t *d, int64_t now, char *out, size_t sz) {
 }
 
 static int do_status(const device_t *d, char *out, size_t sz) {
+    if (d->type == DEV_FERT) {
+        return proto_format_replyf(out, sz, 100,
+            "power=%s N=%.3f P=%.3f K=%.3f sensor_code=%d npk_code=%d water_code=%d "
+            "watered=%.3f added_N=%.3f added_P=%.3f added_K=%.3f last_attempt=%lld",
+            d->power ? "ON" : "OFF", d->fert_n, d->fert_p, d->fert_k,
+            d->fert_sensor_code, d->fert_npk_code, d->fert_water_code,
+            d->fert.total.water, d->fert.total.n, d->fert.total.p, d->fert.total.k,
+            (long long)(d->fert.has_fertilized ? d->fert.last_fert_sec : -1));
+    }
     if (d->type == DEV_PUMP) {
         return proto_format_replyf(out, sz, 100,
             "power=%s moisture=%.3f sensor_code=%d watered=%.3f last_water=%lld",
@@ -219,10 +239,12 @@ static int do_params(const device_t *d, char *out, size_t sz) {
     for (int i = 0; i < d->store.count; i++) {
         char item[STORE_KEY_MAX + STORE_VAL_MAX + 3];
         if (d->type == DEV_PUMP && strcmp(d->store.kv[i].key, "PUMP_APP_ID") == 0) continue;
+        if (d->type == DEV_FERT && strcmp(d->store.kv[i].key, "FERT_APP_ID") == 0) continue;
         const char *value = d->store.kv[i].value;
         char endpoint[80];
-        if (d->type == DEV_PUMP && strcmp(d->store.kv[i].key, "SENSOR") == 0) {
-            snprintf(endpoint, sizeof endpoint, "%s:%d", d->pump_link.host, d->pump_link.port);
+        if ((d->type == DEV_PUMP || d->type == DEV_FERT) && strcmp(d->store.kv[i].key, "SENSOR") == 0) {
+            const pump_link_t *link = d->type == DEV_PUMP ? &d->pump_link : &d->fert_link;
+            snprintf(endpoint, sizeof endpoint, "%s:%d", link->host, link->port);
             value = endpoint; /* mật khẩu cảm biến không xuất hiện trong PARAMS */
         }
         int n = snprintf(item, sizeof item, "%s%s=%s", len ? " " : "",
@@ -370,10 +392,11 @@ int device_handle_line(device_t *d, const char *line, int64_t real_now_ms,
         return -1;
     }
     now = simclock_now_sec(&d->clock, real_now_ms);
-    device_tick(d, real_now_ms);
+    rc = proto_parse_cmd(line, &cmd);
+    if (!(d->type == DEV_FERT && rc == PROTO_OK && cmd.type == CMD_FERTILIZE))
+        device_tick(d, real_now_ms);
     if (d->type == DEV_SENSOR && now < d->sensor.updated_sec)
         now = d->sensor.updated_sec;
-    rc = proto_parse_cmd(line, &cmd);
     if (rc != PROTO_OK) {
         return reply(out, out_sz, rc, NULL);
     }
@@ -404,6 +427,7 @@ int device_handle_line(device_t *d, const char *line, int64_t real_now_ms,
         }
         if (d->type == DEV_SENSOR) return do_sensor(d, &cmd, tag, now, out, out_sz);
         if (d->type == DEV_PUMP) return device_pump_command(d, &cmd, tag, real_now_ms, out, out_sz);
+        if (d->type == DEV_FERT) return device_fert_command(d, &cmd, tag, real_now_ms, out, out_sz);
         return reply(out, out_sz, PROTO_UNSUPPORTED, "not implemented yet");
     }
 }

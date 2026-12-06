@@ -21,4 +21,7 @@ int pump_link_water(pump_link_t *link, double liters);
 int64_t pump_link_now_ms(void);
 int pump_link_read_before(pump_link_t *link, double *moisture, int64_t deadline);
 int pump_link_water_before(pump_link_t *link, double liters, int64_t deadline);
+/* Dùng chung transport với FERT; chỉ xuất N/P/K khi cả ba trường hợp lệ. */
+int pump_link_nutrients_before(pump_link_t *link, double *n, double *p, double *k, int64_t deadline);
+int pump_link_feed_npk_before(pump_link_t *link, double n, double p, double k, int64_t deadline);
 #endif

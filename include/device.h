@@ -16,7 +16,7 @@
  *
  * SENSOR hỗ trợ SET INTERVAL, DATA, HISTORY, FEED WATER/NPK.
  * PUMP hỗ trợ SET HMIN/HMAX/SCHEDULE/VOLUME/SENSOR và PUMP <lít>.
- * Lệnh riêng FERT/LIGHT sẽ được bổ sung ở các commit tiếp theo.
+ * FERT hỗ trợ các tham số NPK, SENSOR và FERTILIZE; LIGHT chưa tích hợp.
  */
 #ifndef DEVICE_H
 #define DEVICE_H
@@ -32,6 +32,7 @@
 #include "dev_sensor.h"
 #include "dev_pump.h"
 #include "pump_link.h"
+#include "dev_fert.h"
 
 #define DEVICE_VERSION        "1.0"
 #define DEVICE_ID_MAX         16
@@ -64,6 +65,12 @@ typedef struct {
     int64_t    pump_next_check_ms;
     double     pump_moisture; /* -1 nếu chưa đọc được cảm biến */
     int        pump_sensor_code;
+    fert_t     fert;
+    pump_link_t fert_link; /* transport cảm biến dùng chung với bơm */
+    int64_t    fert_next_check_ms;
+    double     fert_n, fert_p, fert_k; /* mẫu gần nhất, -1 nếu chưa đọc được */
+    int        fert_sensor_code;
+    int        fert_npk_code, fert_water_code; /* 0 = chưa gửi ở lần thử gần nhất */
     int        power;   /* 1 = bật, 0 = tắt */
     int64_t    start_sim_sec;
     char       state_dir[DEVICE_PATH_MAX];
@@ -93,7 +100,7 @@ int device_handle_line(device_t *d, const char *line, int64_t real_now_ms,
 /* Ghi một dòng log với giờ giả lập ứng với real_now_ms. msg không được là định dạng printf. */
 void device_log(device_t *d, int64_t real_now_ms, log_source_t src, const char *msg);
 
-/* Chạy tự động khi không có client: SENSOR trả số mẫu, PUMP trả số lần tưới (0/1). */
+/* Chạy tự động khi không có client: SENSOR trả số mẫu, PUMP/FERT trả số lần thành công. */
 int device_tick(device_t *d, int64_t real_now_ms);
 
 /* Giới hạn timeout poll theo mốc đo kế tiếp và tối đa 1 giây thật. */

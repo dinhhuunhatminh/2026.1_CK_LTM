@@ -291,6 +291,23 @@ App_id của bơm là hex ngẫu nhiên 16 ký tự lưu trong state, được d
 
 **Bón phân** – nếu `N < Nmin` hoặc `P < Pmin` hoặc `K < Kmin`: bón một lần với nồng độ `C` g/l và `V` lít nước; lượng phân = `C*V` gam chia theo `NPK_RATIO`; gọi `FEED NPK` + `FEED WATER V` tới cảm biến. Cũng có cooldown 10 phút giả lập.
 
+FERT đã triển khai: NMIN/PMIN/KMIN trong [0,100], CONC/VOLUME trong (0,1000000].
+NPK_RATIO gồm ba số không âm <=1000000 và tổng >0, mặc định 1:1:1.
+Tái sử dụng transport `pump_link` cho DATA và FEED NPK/WATER với chung deadline
+CLOCK_MONOTONIC 1 giây/tick, reauth một lần khi nhận 201; không retry lỗi mạng.
+DATA chỉ được dùng khi đủ ba trường N/P/K hữu hạn [0,100], không trùng trường.
+Mỗi phút giả lập (tối đa 1 giây thật) đọc lại cảm biến. Chỉ cấp nước khi NPK
+được xác nhận 100; đây là hai lệnh riêng, không thể đảm bảo nguyên tử.
+Mọi lần thử cấp phân áp dụng cooldown kể cả khi kết quả chưa xác định;
+tổng từng chất/nước chỉ cộng khi lệnh tương ứng được xác nhận.
+STATUS trả mẫu gần nhất, sensor_code, npk_code/water_code (0 = chưa gửi ở lần thử
+gần nhất), watered/added_N/added_P/added_K và last_attempt; WARN ghi trường hợp
+chưa hoàn tất. FERTILIZE bỏ qua ngưỡng/cooldown nhưng không chạy tick tự động
+ngay trước chính lệnh này; vẫn bắt đầu lại cooldown cho tự động.
+POWER OFF dừng hoạt động, bật lại không xóa cooldown. Cấu hình và FERT_APP_ID
+lưu bền; tổng lượng, mốc cooldown và token liên kết được đặt lại sau restart.
+SENSOR chỉ nhận IPv4 dạng số; mật khẩu không xuất hiện trong PARAMS/log.
+
 **Đèn** – `light_is_on(now, schedule)` kiểm tra giờ hiện tại thuộc khung nào (xử lý khung qua nửa đêm). Khi trạng thái đổi → ghi log. Lệnh `LIGHT ON|OFF` đặt `override` đến khi chuyển mốc lịch tiếp theo.
 
 Nếu thiết bị `POWER OFF`: không chạy quy tắc tự động, từ chối lệnh vận hành bằng `204`, nhưng vẫn trả lời `INFO`, `STATUS`, `PARAMS`, `LOG`, `POWER`, `PASSWD`.
