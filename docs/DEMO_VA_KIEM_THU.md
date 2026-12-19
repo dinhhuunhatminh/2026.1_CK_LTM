@@ -1,6 +1,6 @@
 # Hướng dẫn Demo & Kết quả Kiểm thử (Tuần 4)
 
-Tài liệu này tổng hợp kịch bản chạy thử đầy đủ 4 loại thiết bị (`SENSOR`, `PUMP`, `FERT`, `LIGHT`) cùng `controller`, cách chạy kiểm thử chịu tải (`loadtest`), các kết quả đã ghi nhận và những giới hạn hiện tại của hệ thống.
+Tài liệu này tổng hợp cách demo bốn thiết bị cùng controller dòng lệnh và cách đọc số liệu chịu tải. Xem thêm [kịch bản kiểm thử chi tiết](KICH_BAN_KIEM_THU.md) và [kiến thức để báo cáo](KIEN_THUC_BAO_CAO.md).
 
 ---
 
@@ -8,9 +8,11 @@ Tài liệu này tổng hợp kịch bản chạy thử đầy đủ 4 loại th
 
 ```bash
 sudo apt update
-sudo apt install build-essential gdb gcovr
+sudo apt install build-essential python3
 make                # build build/device_sim và build/controller
 make test           # chạy toàn bộ unit test và integration test
+make coverage-unit  # chỉ chạy unit test và yêu cầu coverage dòng > 90%
+make coverage       # đo coverage dòng của unit + integration trong build/coverage/lines.txt
 ```
 
 ---
@@ -74,13 +76,27 @@ make loadtest
 - Tổng số lệnh thành công / thất bại, thời gian thực thi (giây), thông lượng (`req/s`).
 - Độ trễ từng yêu cầu: trung bình (`avg`), phân vị 95 (`p95`) và lớn nhất (`max`) tính theo `ms`.
 
+Mỗi kịch bản mặc định khởi tạo một thiết bị mới. Các client đã xác thực giữ kết nối tới khi tất cả client thử kết nối xong, sau đó mới gửi lệnh. Như vậy ca quá giới hạn thực sự kiểm tra nhiều kết nối cùng lúc. Lệnh trả mã lỗi nếu không đạt số phiên, số phản hồi hoặc các điều kiện của ca stream. Khi test thiết bị ngoài, dùng một tiến trình thử nghiệm mới vì bài tải gửi `SET HMIN 30`.
+
 ---
 
 ## 4. Trạng thái kiểm thử đã ghi nhận & Giới hạn hiện tại
 
-### Kết quả đã chạy xác nhận
-- Tại commit `c7e4522` (Ubuntu WSL): toàn bộ **193 test / 30 bộ test** đạt, gồm cả unit test và integration test cho `SENSOR`, `PUMP`, `FERT`, `LIGHT` (`dev_sensor` 100%, `dev_pump` 100%, `dev_fert` 100%, `dev_light` 100%).
-- Tại môi trường Windows (`gcc` MinGW): `test_menu` đạt **4/4 test (63 phép kiểm)** bao gồm kịch bản đủ 4 loại thiết bị; `tests/integration/test_controller_device.c` và `tests/load/loadtest.c` đã kiểm tra cú pháp sạch (cần chạy thực thi trên Ubuntu WSL bằng `make test` và `make loadtest` để ghi nhận số liệu throughput/latency thực tế trên Linux).
+### Kết quả nghiệm thu trên Ubuntu/WSL2
+
+- **205 test đạt**, gồm 166 unit test và 39 integration test. Unit test mới thay socket thật bằng phản hồi có kiểm soát để thử từng nhánh xử lý, còn integration test dùng TCP/UDP thật trên loopback.
+- **Coverage dòng riêng unit test đạt 91,79%** (2.950/3.214 dòng trong `src/`). Lượt `make coverage` chạy cả unit và integration test đạt **92,78%** (2.982/3.214 dòng). Mẫu số gồm các file chương trình đã biên dịch, kể cả file chưa có dòng được chạy.
+- Demo bằng hai chương trình đã biên dịch xác nhận controller tìm thấy `S01` qua UDP, kết nối qua TCP và đọc `DATA` thấy độ ẩm ban đầu 60% và N/P/K đều 50. Lượt này dùng unicast loopback để cố định môi trường.
+- **Loadtest đạt** với 50 lệnh mỗi client đã xác thực. Gửi từng byte nhận đủ **1/1** phản hồi; gửi gộp nhận đủ **20/20** phản hồi.
+
+| Kịch bản | Kết nối thành công | Bị từ chối | Lệnh thành công / lỗi | Yêu cầu/giây | p95 | Chậm nhất |
+|---|---:|---|---:|---:|---:|---:|
+| 32 app ID khác nhau | 16 | 16 mã `205` | 800 / 0 | 35.478 | 1 ms | 2 ms |
+| 16 client | 16 | 0 | 800 / 0 | 51.000 | 1 ms | 1 ms |
+| 64 client | 64 | 0 | 3.200 / 0 | 31.086 | 2 ms | 42 ms |
+| 100 client | 64 | 36 kết nối | 3.200 / 0 | 48.000 | 2 ms | 3 ms |
+
+Đây là số liệu của một lượt chạy trên loopback WSL2. Công cụ tính thông lượng từ số CONNECT và số lệnh thành công chia cho thời gian toàn lượt. Độ trễ tính trên các yêu cầu thành công, gồm cả CONNECT. Kết quả có thể thay đổi theo máy và tải nền.
 
 ### Giới hạn thiết kế cần lưu ý
 1. **Giới hạn 64 kết nối TCP đồng thời (`SERVER_MAX_CLIENTS = 64`):** `server.c` dùng mảng `pollfd` cố định 64 client; kết nối thứ 65 trở lên sẽ bị đóng ngay và ghi log `WARN connection refused: client limit reached`.
