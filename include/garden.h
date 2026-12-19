@@ -1,3 +1,9 @@
+#ifndef GARDEN_GARDEN_H
+#define GARDEN_GARDEN_H
+
+#include <stddef.h>
+#include "protocol.h"
+
 /*
  * garden.h - quản lý thông tin các vườn cây trồng và danh sách thiết bị trong vườn.
  *
@@ -9,12 +15,8 @@
  *   - Lưu bền dạng văn bản theo từng block trong <dir>/gardens.txt
  *     (mặc định: data/controller/gardens.txt).
  */
-#ifndef GARDEN_H
-#define GARDEN_H
 
-#include <stddef.h>
 
-#include "proto.h"
 
 #define GARDEN_MAX_COUNT    32
 #define GARDEN_MAX_DEVICES  32
@@ -123,4 +125,30 @@ int garden_save(const garden_list_t *list, const char *dir);
  */
 int garden_load(garden_list_t *list, const char *dir);
 
-#endif /* GARDEN_H */
+/*
+ * appid.h - sinh và lưu bền ID ngẫu nhiên của ứng dụng điều khiển (controller).
+ *
+ * Theo DESIGN.md mục 3.1 và 5.2:
+ *   - Mỗi bản cài đặt controller có một app_id gồm 16 ký tự hex ngẫu nhiên.
+ *   - Sinh ở lần chạy đầu tiên và lưu vào <dir>/app_id.txt (mặc định:
+ *     data/controller/app_id.txt) để dùng lại ở các lần chạy sau.
+ *   - Nếu file chưa tồn tại, rỗng hoặc chứa nội dung sai định dạng (không phải
+ *     16 ký tự hex), module tự động sinh ID mới và ghi đè lại file.
+ */
+
+
+#define APPID_LEN         16
+#define APPID_BUF_SIZE    (APPID_LEN + 1)
+#define APPID_DEFAULT_DIR "data/controller"
+#define APPID_FILENAME    "app_id.txt"
+
+/*
+ * Đọc hoặc sinh mới ID ứng dụng trong thư mục dir.
+ *   dir    : đường dẫn thư mục lưu file app_id.txt (không được NULL hoặc rỗng).
+ *   out_id : bộ đệm nhận chuỗi ID (cần kích thước >= APPID_BUF_SIZE).
+ *   out_sz : kích thước bộ đệm out_id.
+ * Trả về 0 nếu thành công, -1 nếu tham số không hợp lệ hoặc không ghi được file.
+ */
+int appid_get(const char *dir, char *out_id, size_t out_sz);
+
+#endif

@@ -13,17 +13,17 @@
 
 | Họ tên | MSSV | Phụ trách |
 |---|---|---|
-| Đinh Hữu Nhật Minh | 20235778 | Phía thiết bị (`device_sim`), các module nền tảng trong `common` |
-| Lại Việt Cường | _(điền)_ | Phía controller (`appid`, `garden`, `scan`, `client`, menu CLI), `proto`, `netutil` |
+| Đinh Hữu Nhật Minh | 20235778 | Phía thiết bị (`device_sim`) và các hàm dùng chung |
+| Lại Việt Cường | _(điền)_ | Phía controller (Menu CLI), `proto`, `netutil` |
 
 ## Yêu cầu môi trường
 
 - Ubuntu (WSL2 trên Windows hoặc Linux thật)
-- `gcc`, `make`, `gdb`, `gcovr` (đo coverage)
+- GCC, Make và Python 3. Có thể cài thêm `gcovr` để xuất báo cáo HTML.
 
 ```bash
 sudo apt update
-sudo apt install build-essential gdb gcovr
+sudo apt install build-essential python3
 ```
 
 ## Build và chạy
@@ -33,7 +33,8 @@ sudo apt install build-essential gdb gcovr
 ```bash
 make                # build device_sim, controller
 make test           # chạy unit test + integration test
-make coverage       # báo cáo coverage -> build/coverage/index.html
+make coverage-unit  # coverage riêng unit test > 90%
+make coverage       # coverage tổng -> build/coverage/lines.txt
 make loadtest       # chạy bài test chịu tải
 ```
 
@@ -139,16 +140,23 @@ Server vẫn chạy lịch khi controller tắt; bước nhảy thời gian áp 
 không phát lại các lần bật/tắt đã qua. Log ghi khi trạng thái tự động đổi và khi
 người dùng cấu hình/điều khiển.
 
-## Cấu trúc thư mục
+## Đọc mã nguồn từ đâu
 
-```
-include/   header của các module
-src/common/      linebuf, proto, netutil, simclock, log, util
-src/device/      main, options, server poll(), device, session, store, dev_sensor/pump/fert/light
-src/controller/  menu CLI, garden, scan, client, appid
-tests/unit/ tests/integration/ tests/load/
-docs/      báo cáo, slide, test case
-```
+| Muốn hiểu phần nào | Mở file này |
+|---|---|
+| Người dùng chọn thao tác ở đâu | [menu.c](src/menu.c), hàm `menu_run()`. Các menu con ở `menu_gardens.c`, `menu_devices.c` và `menu_settings.c`. |
+| Cách tìm thiết bị trong mạng | [discovery.c](src/discovery.c), gửi quét UDP và nhận danh sách. |
+| Cách gửi lệnh và nhận dữ liệu | [client.c](src/client.c), kết nối TCP, lấy token và gửi lệnh. |
+| Server phục vụ nhiều client thế nào | [server.c](src/server.c) dùng `poll()`, rồi chuyển dòng nhận được cho [device.c](src/device.c) để xác thực và xử lý lệnh. |
+| Thiết bị tự động chạy thế nào | [sensor.c](src/sensor.c), [pump.c](src/pump.c), [fertilizer.c](src/fertilizer.c), [light.c](src/light.c). Bơm và bộ bón phân dùng [sensor_link.c](src/sensor_link.c) để hỏi cảm biến. |
+| Cú pháp và ranh giới thông điệp | [protocol.c](src/protocol.c) ghép dòng. [protocol_commands.c](src/protocol_commands.c) đọc lệnh, [protocol_messages.c](src/protocol_messages.c) đọc và tạo phản hồi. |
+| Lưu cấu hình và phiên | [garden.c](src/garden.c) quản lý vườn trong bộ nhớ. [garden_store.c](src/garden_store.c) lưu vườn và ID ứng dụng; [device_state.c](src/device_state.c) lưu cấu hình thiết bị; [session.c](src/session.c) giữ phiên xác thực. |
+
+Khi bảo vệ phần mạng, bắt đầu từ `client.c → server.c`. Khi minh họa đọc cảm biến, đi tiếp `device.c → sensor.c`.
+
+Toàn bộ mã C nằm trong `src/`; test nằm ở `src/tests/{unit,integration,load}/`. Các header dùng chung nằm trong `include/`, tài liệu trong `docs/` và đầu ra biên dịch trong `build/`.
+
+Xem [kịch bản kiểm thử](docs/KICH_BAN_KIEM_THU.md) và [giải thích mã nguồn để báo cáo](docs/KIEN_THUC_BAO_CAO.md).
 
 ## Tiến độ
 
@@ -157,8 +165,8 @@ Tuần 4: đã tích hợp bộ bón phân NPK và đèn quang hợp với serve
 
 - [x] Thiết kế kiến trúc và giao thức
 - [x] Khung dự án, Makefile, framework test
-- [x] Module `common` (linebuf, proto, util, simclock, log, netutil)
-- [x] Phía thiết bị (`session`, `store`, `device` + `server` poll; đã tích hợp đủ cảm biến, bơm, bón phân NPK và đèn quang hợp)
-- [x] Phía controller (`appid`, `garden`, `scan`, `client`, menu CLI quản lý vườn, quét/kết nối và thiết lập/điều khiển thiết bị)
-- [x] Integration test, test chịu tải (`tests/integration/test_controller_device.c`, `tests/load/loadtest.c`, hướng dẫn tại `docs/DEMO_VA_KIEM_THU.md`)
+- [x] Giao thức, socket, đồng hồ giả lập và nhật ký
+- [x] Phía thiết bị (lưu trạng thái, xác thực và server dùng poll(); đã tích hợp đủ cảm biến, bơm, bón phân NPK và đèn quang hợp)
+- [x] Phía controller (Menu CLI quản lý vườn, quét/kết nối và thiết lập/điều khiển thiết bị)
+- [x] Integration test, test chịu tải (`src/tests/integration/test_controller_device.c`, `src/tests/load/loadtest.c`, hướng dẫn tại `docs/DEMO_VA_KIEM_THU.md`)
 - [ ] Báo cáo, slide

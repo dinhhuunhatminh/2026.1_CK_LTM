@@ -45,46 +45,25 @@ Hệ thống gồm hai loại chương trình, giao tiếp qua socket theo mô h
 
 ## 2. Cấu trúc thư mục
 
-```
+```text
 FinalProject/
-├── Makefile
-├── DESIGN.md
-├── README.md
-├── include/                 # header công khai của từng module
 ├── src/
-│   ├── common/
-│   │   ├── linebuf.c        # đệm dòng cho TCP stream (xử lý truyền dòng)
-│   │   ├── proto.c          # parse lệnh / dựng phản hồi, bảng mã lỗi
-│   │   ├── netutil.c        # tạo socket, send_all, đọc có timeout
-│   │   ├── simclock.c       # đồng hồ giả lập (timescale)
-│   │   ├── log.c            # ghi log có timestamp ra file
-│   │   └── util.c           # random hex, trim, parse số có kiểm tra
-│   ├── device/
-│   │   ├── main.c           # đọc tham số dòng lệnh, khởi tạo
-│   │   ├── server.c         # event loop poll(): UDP + TCP + timer
-│   │   ├── session.c        # bảng ứng dụng đã xác thực (app_id ↔ token)
-│   │   ├── store.c          # lưu/đọc trạng thái (mật khẩu, tham số)
-│   │   ├── dev_sensor.c     # logic + mô hình đất
-│   │   ├── dev_pump.c       # logic bơm tưới
-│   │   ├── dev_fert.c       # logic bón phân NPK
-│   │   └── dev_light.c      # logic đèn quang hợp
-│   └── controller/
-│       ├── main.c           # menu CLI
-│       ├── garden.c         # quản lý vườn + danh sách thiết bị, lưu file
-│       ├── scan.c           # UDP broadcast + thu phản hồi
-│       ├── client.c         # kết nối TCP tới thiết bị, gửi lệnh, đọc phản hồi
-│       └── appid.c          # sinh/lưu ID ứng dụng ngẫu nhiên
-├── tests/
-│   ├── minitest.h           # framework test tối giản (không phụ thuộc thư viện ngoài)
-│   ├── unit/                # test từng module, không dùng mạng
-│   ├── integration/         # chạy device thật trên 127.0.0.1, controller API thật
-│   └── load/
-│       └── loadtest.c       # tạo N client đồng thời bằng pthread, báo cáo
-├── docs/                    # báo cáo, slide, test case
-└── logs/ data/              # sinh ra khi chạy (đưa vào .gitignore)
+│   ├── controller_main.c, menu*.c          # khởi động controller và các menu CLI
+│   ├── client.c, discovery.c               # TCP client và quét UDP
+│   ├── server.c, device_main.c              # vòng poll, khởi động device_sim
+│   ├── device.c, device_runtime.c           # điều phối và chạy theo thời gian
+│   ├── options.c, device_state.c, session.c # tham số, cấu hình và phiên xác thực
+│   ├── sensor.c, pump.c, fertilizer.c, light.c
+│   ├── protocol*.c, network.c, sensor_link.c # giao thức, socket và liên kết cảm biến
+│   ├── garden.c, garden_store.c             # thao tác với vườn và lưu dữ liệu
+│   ├── support.c, runtime.c                # dữ liệu đầu vào, đồng hồ và nhật ký
+│   └── tests/                              # unit, integration và chịu tải
+├── include/                               # header theo nhóm chức năng
+├── docs/                                  # demo, kiểm thử và báo cáo
+└── Makefile
 ```
 
-Các module trong `common/` và `device/dev_*.c` **không gọi trực tiếp** `time()`/`socket()`; thời gian và dữ liệu cảm biến được truyền vào qua tham số → test được bằng giá trị cho trước.
+Luồng điều khiển bắt đầu ở `menu_run()` trong `menu.c`, rồi đi qua `client.c` để gửi lệnh. Phía thiết bị, `server_step()` trong `server.c` đọc dữ liệu qua socket và gọi `device_handle_line()` trong `device.c`. Bộ điều phối xử lý các lệnh chung rồi gọi file của loại thiết bị tương ứng. Hàm tính ngưỡng, lịch và trạng thái vẫn nhận thời gian hoặc dữ liệu qua tham số để kiểm thử riêng.
 
 ---
 
@@ -293,7 +272,7 @@ App_id của bơm là hex ngẫu nhiên 16 ký tự lưu trong state, được d
 
 FERT đã triển khai: NMIN/PMIN/KMIN trong [0,100], CONC/VOLUME trong (0,1000000].
 NPK_RATIO gồm ba số không âm <=1000000 và tổng >0, mặc định 1:1:1.
-Tái sử dụng transport `pump_link` cho DATA và FEED NPK/WATER với chung deadline
+Tái sử dụng transport `sensor_link.c` cho DATA và FEED NPK/WATER với chung deadline
 CLOCK_MONOTONIC 1 giây/tick, reauth một lần khi nhận 201; không retry lỗi mạng.
 DATA chỉ được dùng khi đủ ba trường N/P/K hữu hạn [0,100], không trùng trường.
 Mỗi phút giả lập (tối đa 1 giây thật) đọc lại cảm biến. Chỉ cấp nước khi NPK
@@ -310,7 +289,7 @@ SENSOR chỉ nhận IPv4 dạng số; mật khẩu không xuất hiện trong PA
 
 **Đèn** – `light_is_on(now, schedule)` kiểm tra giờ hiện tại thuộc khung nào (xử lý khung qua nửa đêm). Khi trạng thái đổi → ghi log. Lệnh `LIGHT ON|OFF` đặt `override` đến khi chuyển mốc lịch tiếp theo.
 
-LIGHT đã triển khai bằng `dev_light` (logic thuần) và `device_light` (adapter).
+LIGHT đã triển khai bằng `light.c`, gồm quy tắc lịch và xử lý lệnh.
 WATT [0,400], mặc định 100; SCHEDULE mặc định 06:00-10:00, tối đa 8 khung.
 Khung [đầu,cuối), giờ UTC; chấp nhận qua nửa đêm và chồng nhau (hợp các khung),
 từ chối đầu=cuối và khung trùng. NONE nghĩa là không bật theo lịch.
@@ -357,7 +336,7 @@ Lệnh `LOG [n]` đọc lại n dòng cuối của file này.
 0. Thoát
 ```
 
-Menu chỉ là lớp mỏng; mọi thao tác nằm trong hàm của `scan.c`, `client.c`, `garden.c` để test được không cần giao diện.
+Menu gọi `discovery.c` để quét UDP và `client.c` để giao tiếp TCP. Phần quản lý và lưu vườn dùng `garden.c` và `garden_store.c`.
 
 ### 5.2. Quản lý vườn (1đ)
 
@@ -380,12 +359,12 @@ Lưu trong `data/controller/gardens.txt` (text, mỗi vườn một block) và `
 
 ### 6.1. Unit test (mục tiêu coverage ≥ 90 %)
 
-- Framework: `tests/minitest.h` (macro `ASSERT_EQ`, `ASSERT_STR_EQ`, …), không cần cài thêm thư viện.
+- Framework: `src/tests/minitest.h` (macro `ASSERT_EQ`, `ASSERT_STR_EQ`, …), không cần cài thêm thư viện.
 - Đo coverage: `gcc --coverage` + `gcovr` (hoặc `lcov`). Lệnh: `make coverage` → `build/coverage/index.html`.
 - Các nhóm test: `linebuf` (ranh giới dòng), `proto` (parse hợp lệ/không hợp lệ cho từng lệnh), `session` (token, giới hạn, khóa 30s), `dev_*` (từng nhánh quy tắc tưới/bón/đèn với thời gian & giá trị cho trước), `store` (lưu/đọc/hỏng file), `garden` (CRUD + lưu file), `simclock`.
-- **Integration test** chạy device thật trên `127.0.0.1` với cổng ngẫu nhiên, controller API thật: scan → connect → set → get → đổi mật khẩu → log. Những test này phủ phần `server.c`, `netutil.c`, `scan.c`, `client.c` nên được tính vào coverage chung.
+- **Integration test** chạy device thật trên `127.0.0.1` với cổng ngẫu nhiên, controller API thật: scan → connect → set → get → đổi mật khẩu → log. Các ca này kiểm tra đường đi qua `server.c`, `network.c` và `client.c`.
 
-### 6.2. Test chịu tải (`tests/load/loadtest.c`)
+### 6.2. Test chịu tải (`src/tests/load/loadtest.c`)
 
 Dùng pthread tạo N client (mặc định 100, tăng dần 100 → 500 → 1000) đồng thời tới một device:
 - mỗi client: `CONNECT` + 50 lệnh `STATUS/PARAMS/SET` xen kẽ;
@@ -400,7 +379,7 @@ Kết quả (bảng + biểu đồ) đưa vào báo cáo. Giới hạn 64 kết 
 
 | Yêu cầu | Điểm | Nằm ở đâu |
 |---|---|---|
-| Xử lý truyền dòng | 1 | §3.2 `linebuf.c`, `send_all` |
+| Xử lý truyền dòng | 1 | §3.2 `protocol.c` và `net_send_all()` trong `network.c` |
 | Cơ chế vào/ra socket trên server | 2 | §4.2 `server.c` – `poll()` đa kết nối + UDP + timer |
 | Xác thực truy cập điều khiển | 1 | §3.4 CONNECT, token, khóa chống dò |
 | Khởi tạo các thông số cho thiết bị | 1 | §4.1 tham số dòng lệnh, mặc định, file trạng thái |
@@ -446,7 +425,7 @@ Quy ước: mỗi người commit bằng **tài khoản git của chính mình**
 | Thứ tự | Người | Nội dung |
 |---|---|---|
 | 1 | A – Minh | `docs`: `De_bai.md`, `DESIGN.md`, `.gitignore`, `README.md` khung |
-| 2 | A – Minh | Khung dự án: thư mục, `Makefile` (build/test/coverage), `tests/minitest.h`, 1 test mẫu chạy trên WSL |
+| 2 | A – Minh | Khung dự án: thư mục, `Makefile` (build/test/coverage), `src/tests/minitest.h`, 1 test mẫu chạy trên WSL |
 | 3 | A – Minh | `common/linebuf` + unit test (xử lý truyền dòng); điền tên thành viên vào README; thêm `docs/THU_TU_COMMIT.md` |
 | 4 | B – Cường | `common/proto` (parse lệnh, bảng mã phản hồi) + unit test |
 | 5 | B – Cường | `common/util`, `simclock`, `log` + unit test |

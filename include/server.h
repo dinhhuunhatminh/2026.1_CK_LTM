@@ -1,3 +1,10 @@
+#ifndef GARDEN_SERVER_H
+#define GARDEN_SERVER_H
+
+#include <stdint.h>
+#include "device.h"
+#include "protocol.h"
+
 /*
  * server.h - vòng lặp vào/ra socket của thiết bị bằng poll() (DESIGN.md mục 4.2).
  *
@@ -16,13 +23,8 @@
  *     while (running) server_step(&srv, 1000);
  *     server_close(&srv);
  */
-#ifndef SERVER_H
-#define SERVER_H
 
-#include <stdint.h>
 
-#include "device.h"
-#include "linebuf.h"
 
 #define SERVER_MAX_CLIENTS 64
 #define SERVER_IDLE_MS     120000 /* 120 giây */
@@ -66,4 +68,4 @@ int server_step(server_t *srv, int timeout_ms);
 /* Đóng mọi socket và giải phóng bộ nhớ. Gọi nhiều lần cũng an toàn. */
 void server_close(server_t *srv);
 
-#endif /* SERVER_H */
+#endif

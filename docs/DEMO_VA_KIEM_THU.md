@@ -56,7 +56,7 @@ Mở 5 cửa sổ terminal trong thư mục gốc dự án (dùng `--timescale 6
 
 ---
 
-## 3. Kiểm thử chịu tải (`tests/load/loadtest.c`)
+## 3. Kiểm thử chịu tải (`src/tests/load/loadtest.c`)
 
 ### Cách chạy
 
@@ -85,7 +85,7 @@ Mỗi kịch bản mặc định khởi tạo một thiết bị mới. Các cli
 ### Kết quả nghiệm thu trên Ubuntu/WSL2
 
 - **205 test đạt**, gồm 166 unit test và 39 integration test. Unit test mới thay socket thật bằng phản hồi có kiểm soát để thử từng nhánh xử lý, còn integration test dùng TCP/UDP thật trên loopback.
-- **Coverage dòng riêng unit test đạt 91,79%** (2.950/3.214 dòng trong `src/`). Lượt `make coverage` chạy cả unit và integration test đạt **92,78%** (2.982/3.214 dòng). Mẫu số gồm các file chương trình đã biên dịch, kể cả file chưa có dòng được chạy.
+- **Coverage dòng riêng unit test đạt 91,71%** (2.952/3.219 dòng mã chương trình trong `src/`). Lượt `make coverage` chạy cả unit và integration test đạt **92,70%** (2.984/3.219 dòng). Mẫu số gồm các file chương trình đã biên dịch, kể cả file chưa có dòng được chạy. Mã test trong `src/tests/` nằm ngoài phép đo.
 - Demo bằng hai chương trình đã biên dịch xác nhận controller tìm thấy `S01` qua UDP, kết nối qua TCP và đọc `DATA` thấy độ ẩm ban đầu 60% và N/P/K đều 50. Lượt này dùng unicast loopback để cố định môi trường.
 - **Loadtest đạt** với 50 lệnh mỗi client đã xác thực. Gửi từng byte nhận đủ **1/1** phản hồi; gửi gộp nhận đủ **20/20** phản hồi.
 
@@ -96,7 +96,7 @@ Mỗi kịch bản mặc định khởi tạo một thiết bị mới. Các cli
 | 64 client | 64 | 0 | 3.200 / 0 | 31.086 | 2 ms | 42 ms |
 | 100 client | 64 | 36 kết nối | 3.200 / 0 | 48.000 | 2 ms | 3 ms |
 
-Đây là số liệu của một lượt chạy trên loopback WSL2. Công cụ tính thông lượng từ số CONNECT và số lệnh thành công chia cho thời gian toàn lượt. Độ trễ tính trên các yêu cầu thành công, gồm cả CONNECT. Kết quả có thể thay đổi theo máy và tải nền.
+Đây là số liệu tham khảo của lượt nghiệm thu trên loopback WSL2 trước khi gom lại mã nguồn. Lượt kiểm tra sau khi gom mã vẫn chấp nhận đủ 64 kết nối ở mức 64 và từ chối 36 kết nối ở mức 100, với 3.200 lệnh thành công và 0 lệnh lỗi ở mỗi mức. Công cụ tính thông lượng từ số CONNECT và số lệnh thành công chia cho thời gian toàn lượt. Độ trễ tính trên các yêu cầu thành công, gồm cả CONNECT. Kết quả có thể thay đổi theo máy và tải nền.
 
 ### Giới hạn thiết kế cần lưu ý
 1. **Giới hạn 64 kết nối TCP đồng thời (`SERVER_MAX_CLIENTS = 64`):** `server.c` dùng mảng `pollfd` cố định 64 client; kết nối thứ 65 trở lên sẽ bị đóng ngay và ghi log `WARN connection refused: client limit reached`.
