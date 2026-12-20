@@ -1,6 +1,7 @@
 #include "device.h"
 #include "server.h"
 #include "support.h"
+#include "sqlite_store.h"
 
 #include <ctype.h>
 #include <string.h>
@@ -66,6 +67,11 @@ static int parse_option(dev_options_t *o, const char *opt, const char *val, char
             fail(err, esz, "--state-dir quá dài%s", "");
             return -1;
         }
+    } else if (strcmp(opt, "--db") == 0) {
+        if (sqlite_location(o->cfg.state_dir, sizeof o->cfg.state_dir, val) != 0) {
+            fail(err, esz, "đường dẫn --db không hợp lệ: %s", val);
+            return -1;
+        }
     } else if (strcmp(opt, "--log-dir") == 0) {
         if (util_str_copy(o->cfg.log_dir, sizeof o->cfg.log_dir, val) != 0) {
             fail(err, esz, "--log-dir quá dài%s", "");
@@ -74,6 +80,11 @@ static int parse_option(dev_options_t *o, const char *opt, const char *val, char
     } else if (strcmp(opt, "--bind") == 0) {
         if (util_str_copy(o->bind_ip, sizeof o->bind_ip, val) != 0) {
             fail(err, esz, "--bind quá dài%s", "");
+            return -1;
+        }
+    } else if (strcmp(opt, "--scan-bind") == 0) {
+        if (util_str_copy(o->scan_bind_ip, sizeof o->scan_bind_ip, val) != 0) {
+            fail(err, esz, "--scan-bind quá dài%s", "");
             return -1;
         }
     } else {
@@ -128,8 +139,8 @@ void options_usage(FILE *f, const char *prog) {
     fprintf(f,
             "Cách dùng: %s --type sensor|pump|fert|light --id <ID> --port <cổng TCP>\n"
             "           [--password <mật khẩu>] [--timescale <hệ số>]\n"
-            "           [--state-dir <thư mục>] [--log-dir <thư mục>]\n"
-            "           [--bind <IP>] [--scan-port <cổng UDP>]\n"
+            "           [--state-dir <thư mục> | --db <file>] [--log-dir <thư mục>]\n"
+            "           [--bind <IP>] [--scan-bind <IP>] [--scan-port <cổng UDP>]\n"
             "\n"
             "  --password   bắt buộc ở lần chạy đầu; sau đó mật khẩu lấy từ file trạng thái\n"
             "  --timescale  hệ số tăng tốc đồng hồ giả lập (mặc định 1)\n"

@@ -214,10 +214,10 @@ static void test_menu_scan_connect_and_reauth_with_real_device(void) {
      */
     fin = fopen(in_path, "w");
     ASSERT_NOT_NULL(fin);
-    fputs("1\n3\nVườn Thực Tế\nCà chua\n30\n\n0\n"
-          "2\n1\n"
+    fputs("3\nVườn Thực Tế\nCà chua\n30\n\n6\n1\n"
+          "2\n1\n0\n"
           "3\n1\na\n1234\n0\n"
-          "0\n", fin);
+          "0\n0\n0\n", fin);
     fclose(fin);
 
     fin = fopen(in_path, "r");
@@ -248,13 +248,12 @@ static void test_menu_scan_connect_and_reauth_with_real_device(void) {
      */
     fin = fopen(in_path, "w");
     ASSERT_NOT_NULL(fin);
-    fputs("3\n1\n"
-          "d\n1\n5678\n"
-          "e\n1\n35\n"
-          "e\n3\n06:30,17:30\n"
-          "d\n3\n"
+    fputs("6\n1\n3\n1\n"
+          "d\n1\n5678\n0\n"
+          "e\n1\n35\n3\n06:30,17:30\n0\n"
+          "d\n3\n0\n"
           "g\n3\n"
-          "0\n0\n", fin);
+          "0\n0\n0\n0\n", fin);
     fclose(fin);
 
     fin = fopen(in_path, "r");
@@ -333,24 +332,23 @@ static void test_menu_fert_with_real_device(void) {
     fin = fopen(in_path, "w");
     ASSERT_NOT_NULL(fin);
     fprintf(fin,
-            "1\n3\nVườn Bón Phân\nHoa hồng\n25\n\n0\n"
-            "2\n1\n"
+            "3\nVườn Bón Phân\nHoa hồng\n25\n\n6\n1\n"
+            "2\n1\n0\n"
             "3\n1\n"
             "a\n1234\n"
             "e\n1\n55\n"
-            "e\n4\n6\n"
-            "e\n5\n1\n"
-            "e\n6\n2:1:3\n"
-            "e\n7\n127.0.0.1\n%d\n1234\n"
-            "e\n1\n-5\n"
+            "4\n6\n"
+            "5\n1\n"
+            "6\n2:1:3\n"
+            "7\n127.0.0.1\n%d\n1234\n"
+            "1\n-5\n0\n"
             "f\n"
-            "d\n2\n"
-            "d\n3\n"
+            "d\n2\n3\n0\n"
             "g\n5\n"
             "c\nOFF\n"
             "f\n"
             "c\nON\n"
-            "0\n0\n",
+            "0\n0\n0\n0\n",
             s_bg.srv.tcp_port);
     fclose(fin);
 
@@ -411,23 +409,22 @@ static void test_menu_light_with_real_device(void) {
      */
     fin = fopen(in_path, "w");
     ASSERT_NOT_NULL(fin);
-    fputs("1\n3\nVườn Đèn\nLan\n15\n\n0\n"
-          "2\n1\n"
+    fputs("3\nVườn Đèn\nLan\n15\n\n6\n1\n"
+          "2\n1\n0\n"
           "3\n1\n"
           "a\n1234\n"
           "e\n1\n150\n"
-          "e\n2\n06:00-10:00,22:00-02:00\n"
-          "e\n1\n999\n"
+          "2\n06:00-10:00,22:00-02:00\n"
+          "1\n999\n0\n"
           "f\nON\n"
-          "d\n2\n"
+          "d\n2\n0\n"
           "f\nOFF\n"
-          "d\n2\n"
-          "d\n3\n"
+          "d\n2\n3\n0\n"
           "g\n5\n"
           "c\nOFF\n"
           "f\nON\n"
           "c\nON\n"
-          "0\n0\n", fin);
+          "0\n0\n0\n0\n", fin);
     fclose(fin);
 
     fin = fopen(in_path, "r");

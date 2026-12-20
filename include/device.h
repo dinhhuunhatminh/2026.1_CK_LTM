@@ -57,6 +57,7 @@ typedef struct {
     logger_t   log;
     simclock_t clock;
     sensor_t   sensor;
+    size_t     pending_samples;
     pump_t     pump;
     sensor_link_t pump_link;
     int64_t    pump_next_check_ms;
@@ -122,6 +123,7 @@ typedef struct {
     int             port;      /* cổng TCP */
     int             scan_port; /* cổng UDP quét, mặc định 9999 */
     char            bind_ip[OPTIONS_BIND_MAX];
+    char            scan_bind_ip[OPTIONS_BIND_MAX];
 } dev_options_t;
 
 /*

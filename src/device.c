@@ -1,5 +1,6 @@
 #include "device_handlers.h"
 #include "support.h"
+#include "sqlite_store.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -117,6 +118,14 @@ static int do_params(const device_t *d, char *out, size_t sz) {
 static int do_power(device_t *d, const proto_cmd_t *cmd, const char *tag, int64_t now,
                     char *out, size_t sz) {
     int on = (strcmp(cmd->argv[0], "ON") == 0);
+    if (on != d->power && sqlite_path(d->state_dir)) {
+        store_t saved = d->store;
+        if (store_set(&d->store, "POWER", on ? "ON" : "OFF") != 0 ||
+            store_save(&d->store, d->state_dir, d->id) != 0) {
+            d->store = saved;
+            return reply(out, sz, PROTO_UNKNOWN_ERR, "cannot save power");
+        }
+    }
     if (d->type == DEV_LIGHT && on != d->power) device_light_power(d, on, now);
     if (d->type == DEV_PUMP && on && !d->power) pump_resume(&d->pump, now);
     if (d->type == DEV_SENSOR && on && !d->power) {

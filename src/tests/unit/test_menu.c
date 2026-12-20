@@ -93,16 +93,14 @@ static void test_garden_crud_and_persistence_via_menu(void) {
     cleanup_dir(dir);
     run_script_ex(dir, NULL, 0,
                   "1\n"
-                  "1\n"
                   "3\nVườn Sân Thượng\nCải ngọt\n25.5\nTưới sáng\n"
                   "3\nVườn Ban Công\nDâu tây\n12.0\n\n"
                   "1\n"
                   "2\n1\n"
                   "4\n1\nVườn Sân Thượng Mới\nXà lách\n30.0\nĐã sửa\n"
-                  "6\n1\n"
+                  "6\n1\n1\n0\n"
                   "2\n\n"
                   "5\n2\n"
-                  "0\n"
                   "0\n",
                   out, sizeof out, &m1);
 
@@ -111,8 +109,12 @@ static void test_garden_crud_and_persistence_via_menu(void) {
     ASSERT_STR_EQ("Vườn Sân Thượng Mới", m1.gardens.items[0].name);
     ASSERT_STR_EQ("Xà lách", m1.gardens.items[0].crop);
     ASSERT_NEAR(30.0, m1.gardens.items[0].area, 1e-6);
+    ASSERT_TRUE(strstr(out, "--- Quản lý vườn ---") == out + 1);
+    ASSERT_TRUE(strstr(out, "--- Vườn đang làm việc: Vườn Sân Thượng Mới (#1) ---") != NULL);
+    ASSERT_TRUE(strstr(out, "0. Quay lại quản lý vườn") != NULL);
+    ASSERT_TRUE(strstr(out, "Tạm biệt.") != NULL);
 
-    run_script_ex(dir, NULL, 0, "1\n1\n0\n0\n", out, sizeof out, &m2);
+    run_script_ex(dir, NULL, 0, "1\n0\n", out, sizeof out, &m2);
     ASSERT_STR_EQ(m1.app_id, m2.app_id);
     ASSERT_EQ_INT(1, m2.gardens.count);
 
@@ -137,9 +139,6 @@ static void test_invalid_inputs_do_not_exit_app(void) {
     run_script_ex(dir, "127.0.0.1", 0,
                   "99\n"
                   "abc\n"
-                  "2\n"
-                  "3\n"
-                  "1\n"
                   "9\n"
                   "2\nxyz\n"
                   "2\n99\n"
@@ -150,9 +149,7 @@ static void test_invalid_inputs_do_not_exit_app(void) {
                   "6\n66\n"
                   "3\nVườn Hợp Lệ\nCà chua\n18.5\nOK\n"
                   "4\n1\nTên\nCây\nabc\n\n"
-                  "0\n"
-                  "3\n"
-                  "0\n",
+                  "6\n1\n3\n0\n0\n0\n",
                   out, sizeof out, &m);
 
     ASSERT_EQ_INT(1, m.gardens.count);
@@ -234,14 +231,13 @@ static void test_scan_connect_reauth_201_and_remove_device(void) {
     ASSERT_EQ_INT(0, pthread_create(&th, NULL, fake_device_thread, &peer));
 
     run_script_ex(dir, "127.0.0.1", scan_port,
-                  "1\n3\nVườn 1\nRau\n20\n\n0\n"
-                  "2\n1\n"
+                  "3\nVườn 1\nRau\n20\n\n6\n1\n"
+                  "2\n1\n1\n0\n"
                   "3\n1\n"
                   "a\nwrongpw\n"
                   "a\n1234\n"
-                  "d\n1\nnewpass\n"
-                  "h\n"
-                  "0\n",
+                  "d\n1\nnewpass\n0\n"
+                  "h\n0\n0\n0\n",
                   out, sizeof out, &m);
 
     pthread_join(th, NULL);
@@ -249,6 +245,7 @@ static void test_scan_connect_reauth_201_and_remove_device(void) {
     net_close(peer.tcp_fd);
 
     ASSERT_TRUE(strstr(out, "Đã thêm thiết bị P01 (PUMP) vào vườn #1") != NULL);
+    ASSERT_TRUE(strstr(out, "thiết bị P01 đã có trong vườn") != NULL);
     ASSERT_TRUE(strstr(out, "Kết nối bị từ chối [200]: Sai mật khẩu") != NULL);
     ASSERT_TRUE(strstr(out, "201:") != NULL);
     ASSERT_TRUE(strstr(out, "id=P01 type=PUMP version=1.0 uptime=10") != NULL);
@@ -358,38 +355,33 @@ static void test_all_device_types_menus_and_203_unsupported(void) {
      */
     run_script_ex(dir, "127.0.0.1", 0,
                   /* SENSOR */
-                  "3\n1\n"
-                  "d\n4\n"
-                  "d\n5\n2\n"
-                  "e\n1\n10\n"
+                  "6\n1\n3\n1\n"
+                  "d\n4\n9\n5\n0\n5\n2\n0\n"
+                  "e\n1\n10\n0\n"
                   "f\n"
                   "g\n5\n"
                   "0\n"
                   /* PUMP */
-                  "3\n2\n"
+                  "2\n"
                   "b\n1234\n5678\n"
+                  "c\n0\n"
                   "c\nON\n"
                   "c\nOFF\n"
-                  "d\n2\n"
-                  "d\n3\n"
-                  "e\n1\n35\n"
-                  "e\n2\n75\n"
-                  "e\n3\n06:00,17:00\n"
-                  "e\n4\n2.5\n"
-                  "e\n5\n127.0.0.1\n7001\n1234\n"
+                  "d\n2\n3\n0\n"
+                  "e\n1\n35\n2\n75\n3\n06:00,17:00\n4\n2.5\n5\n127.0.0.1\n7001\n1234\n0\n"
                   "f\n2.5\n"
                   "0\n"
                   /* FERT */
-                  "3\n3\n"
-                  "e\n1\n20\n"
+                  "3\n"
+                  "e\n1\n20\n0\n"
                   "f\n"
                   "0\n"
                   /* LIGHT */
-                  "3\n4\n"
-                  "e\n1\n150\n"
+                  "4\n"
+                  "e\n1\n150\n0\n"
+                  "f\n0\n"
                   "f\nON\n"
-                  "0\n"
-                  "0\n",
+                  "0\n0\n0\n0\n",
                   out, sizeof out, NULL);
 
     pthread_join(th, NULL);
@@ -400,6 +392,8 @@ static void test_all_device_types_menus_and_203_unsupported(void) {
     ASSERT_TRUE(strstr(out, "Thiết bị cảm biến (SENSOR) không có lệnh điều khiển trực tiếp") != NULL);
     ASSERT_TRUE(strstr(out, "watered=2.500") != NULL);
     ASSERT_TRUE(strstr(out, "Lỗi [203] Lệnh không hỗ trợ cho loại thiết bị này: not implemented yet") != NULL);
+    ASSERT_TRUE(strstr(out, "0. Quay lại danh sách thiết bị") != NULL);
+    ASSERT_TRUE(strstr(out, "0. Quay lại menu vườn") != NULL);
 
     cleanup_dir(dir);
 }

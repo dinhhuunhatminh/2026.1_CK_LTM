@@ -4,7 +4,7 @@
 #include <string.h>
 
 static void do_list_gardens(menu_t *m) {
-    char buf[4096];
+    char buf[8192];
 
     if (garden_format_list(&m->gardens, buf, sizeof buf) >= 0) {
         fprintf(m->out, "%s", buf);
@@ -14,9 +14,16 @@ static void do_list_gardens(menu_t *m) {
     }
 }
 
+static void print_garden_detail(menu_t *m, const garden_t *g) {
+    char buf[8192];
+
+    if (garden_format_detail(g, buf, sizeof buf) >= 0) {
+        fprintf(m->out, "%s", buf);
+    }
+}
+
 static int do_view_garden_detail(menu_t *m) {
     char line[64];
-    char buf[4096];
     int id = 0;
     const garden_t *g;
 
@@ -24,6 +31,7 @@ static int do_view_garden_detail(menu_t *m) {
     if (menu_read_line(m, line, sizeof line) != 0) {
         return -1;
     }
+    if (strcmp(line, "0") == 0) return 0;
     if (line[0] == '\0') {
         id = m->current_garden_id;
     } else if (util_parse_int(line, 1, 1000000, &id) != 0) {
@@ -35,9 +43,7 @@ static int do_view_garden_detail(menu_t *m) {
         fprintf(m->out, "Lỗi: không tìm thấy vườn #%d.\n", id);
         return 0;
     }
-    if (garden_format_detail(g, buf, sizeof buf) >= 0) {
-        fprintf(m->out, "%s", buf);
-    }
+    print_garden_detail(m, g);
     return 0;
 }
 
@@ -127,13 +133,44 @@ static int do_remove_garden(menu_t *m) {
     return 0;
 }
 
+static int work_in_garden(menu_t *m, const garden_t *g) {
+    char line[64];
+
+    for (;;) {
+        fprintf(m->out,
+                "\n--- Vườn đang làm việc: %s (#%d) ---\n"
+                "1. Xem chi tiết vườn\n"
+                "2. Quét thiết bị\n"
+                "3. Thiết bị trong vườn\n"
+                "0. Quay lại quản lý vườn\n"
+                "Chọn: ", g->name, g->id);
+        fflush(m->out);
+        if (menu_read_line(m, line, sizeof line) != 0) return -1;
+
+        if (strcmp(line, "0") == 0) return 0;
+        if (strcmp(line, "1") == 0) {
+            print_garden_detail(m, g);
+        } else if (strcmp(line, "2") == 0) {
+            menu_scan_and_add(m);
+        } else if (strcmp(line, "3") == 0) {
+            menu_manage_devices(m);
+        } else {
+            fprintf(m->out, "Lựa chọn không hợp lệ, vui lòng chọn từ 0 đến 3.\n");
+        }
+    }
+}
+
 static int do_select_garden(menu_t *m) {
     char id_str[64];
     int id = 0;
     garden_t *g;
 
-    fprintf(m->out, "Nhập ID vườn muốn chọn: ");
+    do_list_gardens(m);
+    if (m->gardens.count == 0) return 0;
+    fprintf(m->out, "Nhập ID vườn muốn chọn (0 để quay lại): ");
+    fflush(m->out);
     if (menu_read_line(m, id_str, sizeof id_str) != 0) return -1;
+    if (strcmp(id_str, "0") == 0) return 0;
     if (util_parse_int(id_str, 1, 1000000, &id) != 0 ||
         (g = garden_find(&m->gardens, id)) == NULL) {
         fprintf(m->out, "Lỗi: không tìm thấy vườn.\n");
@@ -141,7 +178,7 @@ static int do_select_garden(menu_t *m) {
     }
     m->current_garden_id = g->id;
     fprintf(m->out, "Đã chọn vườn #%d (%s).\n", g->id, g->name);
-    return 0;
+    return work_in_garden(m, g);
 }
 
 int menu_manage_gardens(menu_t *m) {
@@ -160,13 +197,14 @@ int menu_manage_gardens(menu_t *m) {
                 "4. Sửa thông tin vườn\n"
                 "5. Xóa vườn\n"
                 "6. Chọn vườn đang làm việc\n"
-                "0. Quay lại\n"
+                "0. Thoát\n"
                 "Chọn: ");
         fflush(m->out);
         if (menu_read_line(m, line, sizeof line) != 0) {
             return 0;
         }
         if (strcmp(line, "0") == 0) {
+            fprintf(m->out, "Tạm biệt.\n");
             return 0;
         } else if (strcmp(line, "1") == 0) {
             do_list_gardens(m);
@@ -192,7 +230,6 @@ int menu_manage_gardens(menu_t *m) {
 int menu_scan_and_add(menu_t *m) {
     scan_device_t found[GARDEN_MAX_DEVICES];
     char line[64];
-    int choice = 0;
     int n;
     garden_t *g;
 
@@ -218,37 +255,39 @@ int menu_scan_and_add(menu_t *m) {
         return 0;
     }
 
-    fprintf(m->out, "Tìm thấy %d thiết bị:\n", n);
-    for (int i = 0; i < n; i++) {
-        int exists = (garden_find_device(g, found[i].device_id) != NULL);
-        fprintf(m->out, "  %d. %s (%s) - %s:%d [%s]\n",
-                i + 1, found[i].device_id, proto_dev_type_str(found[i].type),
-                found[i].host, found[i].tcp_port,
-                exists ? "đã có trong vườn" : "mới");
-    }
-    fprintf(m->out, "Nhập STT thiết bị muốn thêm vào vườn '%s' (0 để bỏ qua): ", g->name);
-    fflush(m->out);
-    if (menu_read_line(m, line, sizeof line) != 0 ||
-        strcmp(line, "0") == 0 || line[0] == '\0') {
-        return 0;
-    }
-    if (util_parse_int(line, 1, n, &choice) != 0) {
-        fprintf(m->out, "Lỗi: STT thiết bị không hợp lệ.\n");
-        return 0;
-    }
-    {
+    for (;;) {
+        int choice;
+        fprintf(m->out, "Tìm thấy %d thiết bị:\n", n);
+        for (int i = 0; i < n; i++) {
+            int exists = garden_find_device(g, found[i].device_id) != NULL;
+            fprintf(m->out, "  %d. %s (%s) - %s:%d [%s]\n",
+                    i + 1, found[i].device_id, proto_dev_type_str(found[i].type),
+                    found[i].host, found[i].tcp_port,
+                    exists ? "đã có trong vườn" : "mới");
+        }
+        fprintf(m->out, "Nhập STT thiết bị muốn thêm vào vườn '%s' (0 để quay lại): ", g->name);
+        fflush(m->out);
+        if (menu_read_line(m, line, sizeof line) != 0 ||
+            strcmp(line, "0") == 0 || line[0] == '\0') return 0;
+        if (util_parse_int(line, 1, n, &choice) != 0) {
+            fprintf(m->out, "Lỗi: STT thiết bị không hợp lệ.\n");
+            continue;
+        }
         const scan_device_t *sd = &found[choice - 1];
         if (garden_find_device(g, sd->device_id) != NULL) {
             fprintf(m->out, "Lỗi: thiết bị %s đã có trong vườn #%d.\n", sd->device_id, g->id);
-            return 0;
+            continue;
         }
         if (garden_add_device(g, sd->device_id, sd->type, sd->host, sd->tcp_port, NULL) != 0) {
             fprintf(m->out, "Lỗi: không thể thêm thiết bị %s vào vườn.\n", sd->device_id);
-            return 0;
+            continue;
         }
-        (void)garden_save(&m->gardens, m->data_dir);
+        if (garden_save(&m->gardens, m->data_dir) != 0) {
+            (void)garden_remove_device(g, sd->device_id);
+            fprintf(m->out, "Lỗi: không lưu được thiết bị %s vào vườn.\n", sd->device_id);
+            continue;
+        }
         fprintf(m->out, "Đã thêm thiết bị %s (%s) vào vườn #%d (%s).\n",
                 sd->device_id, proto_dev_type_str(sd->type), g->id, g->name);
     }
-    return 0;
 }

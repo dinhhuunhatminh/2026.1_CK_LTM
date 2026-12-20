@@ -15,6 +15,11 @@
 #define FULL_LOG_GAP_MS  1000
 
 int server_open(server_t *srv, device_t *dev, const char *bind_ip, int tcp_port, int scan_port) {
+    return server_open_with_scan_bind(srv, dev, bind_ip, tcp_port, bind_ip, scan_port);
+}
+
+int server_open_with_scan_bind(server_t *srv, device_t *dev, const char *bind_ip, int tcp_port,
+                              const char *scan_bind_ip, int scan_port) {
     if (!srv || !dev) {
         return -1;
     }
@@ -36,7 +41,7 @@ int server_open(server_t *srv, device_t *dev, const char *bind_ip, int tcp_port,
     srv->tcp_port = net_bound_port(srv->tcp_fd);
 
     if (scan_port >= 0) {
-        srv->udp_fd = net_udp_bind(bind_ip, scan_port, 1);
+        srv->udp_fd = net_udp_bind(scan_bind_ip, scan_port, 1);
         if (srv->udp_fd < 0 || net_set_nonblock(srv->udp_fd, 1) != 0) {
             server_close(srv);
             return -1;

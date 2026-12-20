@@ -1,23 +1,18 @@
-# Hướng dẫn Demo & Kết quả Kiểm thử (Tuần 4)
+# Demo và kết quả kiểm thử
 
-Tài liệu này tổng hợp cách demo bốn thiết bị cùng controller dòng lệnh và cách đọc số liệu chịu tải. Xem thêm [kịch bản kiểm thử chi tiết](KICH_BAN_KIEM_THU.md) và [kiến thức để báo cáo](KIEN_THUC_BAO_CAO.md).
+## 1. Chạy với dữ liệu mẫu
 
----
-
-## 1. Build hệ thống trên Ubuntu / WSL2
+Sau khi [cài công cụ trên Ubuntu hoặc WSL](../README.md#chạy-nhanh-trên-ubuntu-hoặc-wsl), mở terminal tại thư mục dự án và chạy
 
 ```bash
-sudo apt update
-sudo apt install build-essential python3
-make                # build build/device_sim và build/controller
-make test           # chạy toàn bộ unit test và integration test
-make coverage-unit  # chỉ chạy unit test và yêu cầu coverage dòng > 90%
-make coverage       # đo coverage dòng của unit + integration trong build/coverage/lines.txt
+bash demo.sh
 ```
 
----
+Chọn `6` rồi nhập ID vườn. Vườn 1 dùng để tưới và bón thủ công, vườn 2 minh họa tưới tự động, vườn 3 có một cảm biến ngắt kết nối và một đèn tắt nguồn, vườn 4 để trống. Xem [từng bước thao tác và kết quả mong đợi](KICH_BAN_KIEM_THU.md#mở-nhanh-với-dữ-liệu-mẫu).
 
-## 2. Kịch bản demo 4 thiết bị + Controller
+## 2. Chạy riêng từng tiến trình
+
+Để quan sát thiết bị tiếp tục chạy khi thoát controller, dùng cách chạy thủ công bên dưới. Từ thư mục dự án, chạy `make` một lần trước khi mở các tiến trình.
 
 Mở 5 cửa sổ terminal trong thư mục gốc dự án (dùng `--timescale 600` để 1 phút giả lập chỉ mất 0,1 giây thật):
 
@@ -41,15 +36,15 @@ Mở 5 cửa sổ terminal trong thư mục gốc dự án (dùng `--timescale 6
 ### Trình tự thao tác demo trên `controller`
 
 1. **Tạo vườn & Quét thiết bị:**
-   - Chọn `1. Quản lý vườn` → `3. Thêm vườn mới` (ví dụ: *Vườn Sân Thượng*, *Cà chua*, `25` m²).
-   - Chọn `2. Quét thiết bị` → lần lượt thêm `S01`, `P01`, `F01`, `L01` vào vườn.
+   - Tại màn hình **Quản lý vườn**, chọn `3. Thêm vườn mới` (ví dụ *Vườn Sân Thượng*, *Cà chua*, `25` m²), rồi chọn `6` và nhập ID để vào vườn.
+   - Trong menu vườn, chọn `2. Quét thiết bị`, lần lượt thêm `S01`, `P01`, `F01`, `L01` từ cùng danh sách rồi bấm `0`.
 2. **Kết nối & Liên kết cảm biến:**
    - Chọn `3. Thiết bị trong vườn` → chọn `P01` → `a. Kết nối` (`1234`) → `e. Thiết lập thông số` → `5. Cảm biến liên kết SENSOR` → nhập `127.0.0.1`, cổng `7001`, mật khẩu `1234`.
-   - Làm tương tự với `F01` → `a. Kết nối` (`1234`) → `e. Thiết lập thông số` → `7. Cảm biến liên kết SENSOR` → nhập `127.0.0.1`, cổng `7001`, mật khẩu `1234`.
+   - Bấm `0` để về menu `P01`, rồi `0` lần nữa để về danh sách. Chọn `F01` → `a. Kết nối` (`1234`) → `e. Thiết lập thông số` → `7. Cảm biến liên kết SENSOR` → nhập `127.0.0.1`, cổng `7001`, mật khẩu `1234`.
 3. **Demo tự động theo ngưỡng & lịch:**
-   - Với `P01`: đặt `HMIN=58`, `HMAX=70`, `VOLUME=2`, `SCHEDULE=06:00,17:00`. Khi độ ẩm đất trên `S01` giảm xuống dưới `58%` (hoặc đến mốc lịch), `P01` tự động tưới và gọi `FEED WATER` sang `S01`.
+   - Với `P01`: đặt `HMIN=58`, `HMAX=70`, `VOLUME=2`, `SCHEDULE=06:00,17:00`. Khi độ ẩm đất trên `S01` giảm xuống dưới `58%` (hoặc đến mốc lịch và độ ẩm không vượt `HMAX`), `P01` tự động tưới và gọi `FEED WATER` sang `S01`.
    - Với `F01`: đặt `NMIN=49`, `CONC=6`, `VOLUME=1`, `NPK_RATIO=2:1:3`. Khi `N` trên `S01` giảm dưới `49`, `F01` tự động bón và gọi `FEED NPK` + `FEED WATER` sang `S01`.
-   - Với `L01`: đặt `WATT=150`, `SCHEDULE=06:00-10:00,22:00-02:00` để kiểm tra tự bật/tắt theo khung giờ giả lập (kể cả qua nửa đêm).
+   - Với `L01`: kết nối bằng mục `a` rồi đặt `WATT=150`, `SCHEDULE=06:00-10:00,22:00-02:00` để kiểm tra tự bật/tắt theo khung giờ giả lập (kể cả qua nửa đêm).
 4. **Demo điều khiển trực tiếp & kiểm tra log:**
    - Dùng mục `f. Điều khiển trực tiếp` trên `P01` (`PUMP 1.5`), `F01` (`FERTILIZE`), `L01` (`LIGHT ON` / `LIGHT OFF`).
    - Dùng `d` (`DATA` / `HISTORY` trên `S01`, `STATUS` / `PARAMS` trên từng thiết bị) và `g` (`LOG`) để quan sát thay đổi thực tế.
@@ -80,23 +75,18 @@ Mỗi kịch bản mặc định khởi tạo một thiết bị mới. Các cli
 
 ---
 
-## 4. Trạng thái kiểm thử đã ghi nhận & Giới hạn hiện tại
+## 4. Kết quả kiểm thử trên Ubuntu/WSL2
 
-### Kết quả nghiệm thu trên Ubuntu/WSL2
+| Lệnh | Kết quả ghi nhận |
+|---|---|
+| `make test` | 208/208 ca đạt, gồm 169 unit test và 39 integration test |
+| `make coverage-unit` | 3.116/3.410 dòng, đạt 91,38% |
+| `make coverage` | 3.141/3.410 dòng, đạt 92,11% |
+| `make loadtest` | Các kịch bản mặc định đạt. Ở mức 64 client, 3.200 lệnh thành công và 0 lệnh lỗi. |
 
-- **205 test đạt**, gồm 166 unit test và 39 integration test. Unit test mới thay socket thật bằng phản hồi có kiểm soát để thử từng nhánh xử lý, còn integration test dùng TCP/UDP thật trên loopback.
-- **Coverage dòng riêng unit test đạt 91,71%** (2.952/3.219 dòng mã chương trình trong `src/`). Lượt `make coverage` chạy cả unit và integration test đạt **92,70%** (2.984/3.219 dòng). Mẫu số gồm các file chương trình đã biên dịch, kể cả file chưa có dòng được chạy. Mã test trong `src/tests/` nằm ngoài phép đo.
-- Demo bằng hai chương trình đã biên dịch xác nhận controller tìm thấy `S01` qua UDP, kết nối qua TCP và đọc `DATA` thấy độ ẩm ban đầu 60% và N/P/K đều 50. Lượt này dùng unicast loopback để cố định môi trường.
-- **Loadtest đạt** với 50 lệnh mỗi client đã xác thực. Gửi từng byte nhận đủ **1/1** phản hồi; gửi gộp nhận đủ **20/20** phản hồi.
+Độ bao phủ được tính trên mã chương trình trong `src/`, loại trừ `src/tests/`. Xem [danh mục kiểm thử và mô tả từng ca](USE_CASE_VA_UNIT_TEST.md). Khi đo lại để báo cáo, ghi thông lượng và độ trễ từ cùng một lượt chạy vì các chỉ số này phụ thuộc vào máy và tải nền.
 
-| Kịch bản | Kết nối thành công | Bị từ chối | Lệnh thành công / lỗi | Yêu cầu/giây | p95 | Chậm nhất |
-|---|---:|---|---:|---:|---:|---:|
-| 32 app ID khác nhau | 16 | 16 mã `205` | 800 / 0 | 35.478 | 1 ms | 2 ms |
-| 16 client | 16 | 0 | 800 / 0 | 51.000 | 1 ms | 1 ms |
-| 64 client | 64 | 0 | 3.200 / 0 | 31.086 | 2 ms | 42 ms |
-| 100 client | 64 | 36 kết nối | 3.200 / 0 | 48.000 | 2 ms | 3 ms |
-
-Đây là số liệu tham khảo của lượt nghiệm thu trên loopback WSL2 trước khi gom lại mã nguồn. Lượt kiểm tra sau khi gom mã vẫn chấp nhận đủ 64 kết nối ở mức 64 và từ chối 36 kết nối ở mức 100, với 3.200 lệnh thành công và 0 lệnh lỗi ở mỗi mức. Công cụ tính thông lượng từ số CONNECT và số lệnh thành công chia cho thời gian toàn lượt. Độ trễ tính trên các yêu cầu thành công, gồm cả CONNECT. Kết quả có thể thay đổi theo máy và tải nền.
+Với dữ liệu SQLite mới tạo, danh sách có bốn vườn và chín thiết bị. Quét UDP tìm thấy tám thiết bị vì `S03` đang ngắt kết nối. Các thao tác đã thử gồm đọc năm mục thông tin cảm biến liên tiếp, sửa nhiều tham số trong cùng menu và thêm nhiều thiết bị sau một lần quét.
 
 ### Giới hạn thiết kế cần lưu ý
 1. **Giới hạn 64 kết nối TCP đồng thời (`SERVER_MAX_CLIENTS = 64`):** `server.c` dùng mảng `pollfd` cố định 64 client; kết nối thứ 65 trở lên sẽ bị đóng ngay và ghi log `WARN connection refused: client limit reached`.

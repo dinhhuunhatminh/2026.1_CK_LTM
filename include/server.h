@@ -58,6 +58,8 @@ typedef struct {
  * Trả về 0 nếu thành công, -1 nếu lỗi (đã dọn dẹp, không cần server_close).
  */
 int server_open(server_t *srv, device_t *dev, const char *bind_ip, int tcp_port, int scan_port);
+int server_open_with_scan_bind(server_t *srv, device_t *dev, const char *bind_ip, int tcp_port,
+                              const char *scan_bind_ip, int scan_port);
 
 /*
  * Chạy một vòng: chờ sự kiện tối đa timeout_ms (ms) rồi xử lý mọi socket sẵn sàng.

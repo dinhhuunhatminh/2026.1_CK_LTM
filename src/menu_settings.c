@@ -39,76 +39,66 @@ static int prompt_and_set_sensor_link(menu_t *m, garden_t *g, garden_device_t *d
 }
 
 int menu_set_device_params(menu_t *m, garden_t *g, garden_device_t *d) {
-    char choice[32];
+    typedef struct {
+        const char *label;
+        const char *key;
+        const char *prompt;
+    } setting_t;
+    static const setting_t sensor[] = {
+        {"Chu kỳ ghi dữ liệu (INTERVAL)", "INTERVAL", "Nhập chu kỳ (1..1440 phút)"},
+    };
+    static const setting_t pump[] = {
+        {"Ngưỡng độ ẩm dưới HMIN (%)", "HMIN", "Nhập HMIN (%)"},
+        {"Ngưỡng độ ẩm trên HMAX (%)", "HMAX", "Nhập HMAX (%)"},
+        {"Lịch tưới cố định SCHEDULE", "SCHEDULE", "Nhập SCHEDULE (vd 06:00,17:30 hoặc NONE)"},
+        {"Lượng nước mỗi lần tưới VOLUME (lít)", "VOLUME", "Nhập VOLUME (lít)"},
+        {"Cảm biến liên kết SENSOR", "SENSOR", NULL},
+    };
+    static const setting_t fertilizer[] = {
+        {"Ngưỡng đạm tối thiểu NMIN", "NMIN", "Nhập NMIN"},
+        {"Ngưỡng lân tối thiểu PMIN", "PMIN", "Nhập PMIN"},
+        {"Ngưỡng kali tối thiểu KMIN", "KMIN", "Nhập KMIN"},
+        {"Nồng độ phân hòa nước CONC (gam/lít)", "CONC", "Nhập CONC (g/l)"},
+        {"Lượng nước tưới kèm VOLUME (lít)", "VOLUME", "Nhập VOLUME (lít)"},
+        {"Tỉ lệ phân NPK_RATIO (n:p:k)", "NPK_RATIO", "Nhập NPK_RATIO (vd 1:1:1)"},
+        {"Cảm biến liên kết SENSOR", "SENSOR", NULL},
+    };
+    static const setting_t light[] = {
+        {"Công suất chiếu sáng WATT (0..400 W)", "WATT", "Nhập công suất WATT (W)"},
+        {"Khung giờ bật SCHEDULE", "SCHEDULE", "Nhập SCHEDULE (vd 06:00-10:00 hoặc NONE)"},
+    };
+    const setting_t *settings;
+    int count;
+    char line[32];
 
-    if (d->type == DEV_SENSOR) {
-        fprintf(m->out,
-                "\n--- Thiết lập cảm biến %s ---\n"
-                "1. Chu kỳ ghi dữ liệu T phút (SET INTERVAL)\n"
-                "0. Quay lại\nChọn: ",
-                d->device_id);
-        if (menu_read_line(m, choice, sizeof choice) != 0) return -1;
-        if (strcmp(choice, "1") == 0) {
-            return prompt_and_set_single(m, g, d, "INTERVAL", "Nhập chu kỳ T (1..1440 phút)");
+    switch (d->type) {
+        case DEV_SENSOR: settings = sensor; count = sizeof sensor / sizeof sensor[0]; break;
+        case DEV_PUMP: settings = pump; count = sizeof pump / sizeof pump[0]; break;
+        case DEV_FERT: settings = fertilizer; count = sizeof fertilizer / sizeof fertilizer[0]; break;
+        case DEV_LIGHT: settings = light; count = sizeof light / sizeof light[0]; break;
+        default: return 0;
+    }
+
+    for (;;) {
+        int choice;
+        fprintf(m->out, "\n--- Thiết lập thiết bị %s (%s) ---\n",
+                d->device_id, proto_dev_type_str(d->type));
+        for (int i = 0; i < count; i++) {
+            fprintf(m->out, "%d. %s\n", i + 1, settings[i].label);
         }
-        return 0;
+        fprintf(m->out, "0. Quay lại menu thiết bị\nChọn: ");
+        fflush(m->out);
+        if (menu_read_line(m, line, sizeof line) != 0) return -1;
+        if (strcmp(line, "0") == 0) return 0;
+        if (util_parse_int(line, 1, count, &choice) != 0) {
+            fprintf(m->out, "Lựa chọn không hợp lệ.\n");
+            continue;
+        }
+        const setting_t *setting = &settings[choice - 1];
+        int rc = setting->prompt ? prompt_and_set_single(m, g, d, setting->key, setting->prompt) :
+                                   prompt_and_set_sensor_link(m, g, d);
+        if (rc < 0) return rc;
     }
-
-    if (d->type == DEV_PUMP) {
-        fprintf(m->out,
-                "\n--- Thiết lập bộ tưới nước %s ---\n"
-                "1. Ngưỡng độ ẩm dưới HMIN (%%)\n"
-                "2. Ngưỡng độ ẩm trên HMAX (%%)\n"
-                "3. Lịch tưới cố định SCHEDULE (HH:MM,... hoặc NONE)\n"
-                "4. Lượng nước mỗi lần tưới VOLUME (lít)\n"
-                "5. Cảm biến liên kết SENSOR (host port password)\n"
-                "0. Quay lại\nChọn: ",
-                d->device_id);
-        if (menu_read_line(m, choice, sizeof choice) != 0) return -1;
-        if (strcmp(choice, "1") == 0) return prompt_and_set_single(m, g, d, "HMIN", "Nhập HMIN (%)");
-        if (strcmp(choice, "2") == 0) return prompt_and_set_single(m, g, d, "HMAX", "Nhập HMAX (%)");
-        if (strcmp(choice, "3") == 0) return prompt_and_set_single(m, g, d, "SCHEDULE", "Nhập SCHEDULE (vd 06:00,17:30 hoặc NONE)");
-        if (strcmp(choice, "4") == 0) return prompt_and_set_single(m, g, d, "VOLUME", "Nhập VOLUME (lít)");
-        if (strcmp(choice, "5") == 0) return prompt_and_set_sensor_link(m, g, d);
-        return 0;
-    }
-
-    if (d->type == DEV_FERT) {
-        fprintf(m->out,
-                "\n--- Thiết lập bộ bón phân NPK %s ---\n"
-                "1. Ngưỡng đạm tối thiểu NMIN\n"
-                "2. Ngưỡng lân tối thiểu PMIN\n"
-                "3. Ngưỡng kali tối thiểu KMIN\n"
-                "4. Nồng độ phân hòa nước CONC (gam/lít)\n"
-                "5. Lượng nước tưới kèm VOLUME (lít)\n"
-                "6. Tỉ lệ phân NPK_RATIO (n:p:k)\n"
-                "7. Cảm biến liên kết SENSOR (host port password)\n"
-                "0. Quay lại\nChọn: ",
-                d->device_id);
-        if (menu_read_line(m, choice, sizeof choice) != 0) return -1;
-        if (strcmp(choice, "1") == 0) return prompt_and_set_single(m, g, d, "NMIN", "Nhập NMIN");
-        if (strcmp(choice, "2") == 0) return prompt_and_set_single(m, g, d, "PMIN", "Nhập PMIN");
-        if (strcmp(choice, "3") == 0) return prompt_and_set_single(m, g, d, "KMIN", "Nhập KMIN");
-        if (strcmp(choice, "4") == 0) return prompt_and_set_single(m, g, d, "CONC", "Nhập CONC (g/l)");
-        if (strcmp(choice, "5") == 0) return prompt_and_set_single(m, g, d, "VOLUME", "Nhập VOLUME (lít)");
-        if (strcmp(choice, "6") == 0) return prompt_and_set_single(m, g, d, "NPK_RATIO", "Nhập NPK_RATIO (vd 1:1:1)");
-        if (strcmp(choice, "7") == 0) return prompt_and_set_sensor_link(m, g, d);
-        return 0;
-    }
-
-    if (d->type == DEV_LIGHT) {
-        fprintf(m->out,
-                "\n--- Thiết lập đèn quang hợp %s ---\n"
-                "1. Công suất chiếu sáng WATT (0..400 W)\n"
-                "2. Khung giờ bật SCHEDULE (HH:MM-HH:MM,... hoặc NONE)\n"
-                "0. Quay lại\nChọn: ",
-                d->device_id);
-        if (menu_read_line(m, choice, sizeof choice) != 0) return -1;
-        if (strcmp(choice, "1") == 0) return prompt_and_set_single(m, g, d, "WATT", "Nhập công suất WATT (W)");
-        if (strcmp(choice, "2") == 0) return prompt_and_set_single(m, g, d, "SCHEDULE", "Nhập SCHEDULE (vd 06:00-10:00 hoặc NONE)");
-        return 0;
-    }
-    return 0;
 }
 
 int menu_control_device(menu_t *m, garden_t *g, garden_device_t *d) {
@@ -130,8 +120,9 @@ int menu_control_device(menu_t *m, garden_t *g, garden_device_t *d) {
         return 0;
     }
     if (d->type == DEV_LIGHT) {
-        fprintf(m->out, "Điều khiển đèn trực tiếp (1/ON = Bật, 2/OFF = Tắt): ");
+        fprintf(m->out, "Điều khiển đèn trực tiếp (1/ON = Bật, 2/OFF = Tắt, 0 = Hủy): ");
         if (menu_read_line(m, val, sizeof val) != 0) return -1;
+        if (strcmp(val, "0") == 0) return 0;
         if (strcmp(val, "1") == 0 || strcmp(val, "ON") == 0 || strcmp(val, "on") == 0) {
             menu_print_command_result(m, g, d, "LIGHT ON");
         } else if (strcmp(val, "2") == 0 || strcmp(val, "OFF") == 0 || strcmp(val, "off") == 0) {

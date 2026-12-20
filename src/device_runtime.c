@@ -1,5 +1,6 @@
 #include "device_handlers.h"
 #include "support.h"
+#include "sqlite_store.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -64,6 +65,19 @@ int device_init(device_t *d, const device_config_t *cfg, int64_t real_now_ms,
             set_err(err, err_sz, "tham số INTERVAL trong trạng thái cảm biến không hợp lệ%s", "");
             return -2;
         }
+        const char *db = sqlite_path(d->state_dir);
+        if (db) {
+            int restored = sqlite_samples_load(db, d->id, &d->sensor);
+            sensor_sample_t latest;
+            if (restored < 0 || sensor_latest(&d->sensor, &latest) != 0 ||
+                latest.ts < 0 || latest.ts >= INT64_MAX / 1000 ||
+                (!restored && sqlite_samples_save(db, d->id, &d->sensor, 1) != 0)) {
+                set_err(err, err_sz, "không nạp được lịch sử cảm biến từ SQLite%s", "");
+                return -2;
+            }
+            if (latest.ts > real_now_ms / 1000) d->clock.start_sim_ms = latest.ts * 1000;
+            d->sensor.measured_sec = d->sensor.updated_sec = d->clock.start_sim_ms / 1000;
+        }
     }
     if (d->type == DEV_PUMP && device_pump_init(d, real_now_ms) != 0) {
         set_err(err, err_sz, "tham số bơm trong file trạng thái không hợp lệ%s", "");
@@ -94,8 +108,10 @@ int device_init(device_t *d, const device_config_t *cfg, int64_t real_now_ms,
         return -2;
     }
 
-    d->power = 1;
     d->start_sim_sec = simclock_now_sec(&d->clock, real_now_ms);
+    const char *saved_power = sqlite_path(d->state_dir) ? store_get(&d->store, "POWER") : NULL;
+    d->power = !saved_power || strcmp(saved_power, "OFF") != 0;
+    if (!d->power && d->type == DEV_LIGHT) device_light_power(d, 0, d->start_sim_sec);
     if (log_write(&d->log, d->start_sim_sec, LOG_SRC_SYS, "started type=%s id=%s timescale=%g%s",
                   proto_dev_type_str(d->type), d->id, cfg->timescale,
                   loaded ? " (state loaded)" : "") != 0) {

@@ -10,7 +10,7 @@ Nguồn đối chiếu là bài giảng IT4062 *Thực hành Lập trình mạng
 |---|---|---|
 | §1.1.4, tr. 9 — Mô hình client-server | Khi nhận lệnh, `device_sim` là server và controller CLI là client. Khi bơm hoặc bộ bón phân hỏi cảm biến, chúng đổi vai thành TCP client của cảm biến. | [main thiết bị](../src/device_main.c), [client CLI](../src/client.c), [liên kết cảm biến](../src/sensor_link.c) |
 | §1.2, tr. 11 — Môi trường Ubuntu/Linux | Build chương trình C bằng GCC và Make, chạy qua Ubuntu hoặc WSL. Các lệnh `make test` và `make coverage` dùng chung quy trình biên dịch. | [Makefile](../Makefile), [README](../README.md) |
-| §2.1–2.2, tr. 15–16 — Socket và cấu trúc địa chỉ | Sử dụng socket IPv4. `127.0.0.1` là địa chỉ loopback để các tiến trình trên máy giao tiếp. Cổng 7001–7004 phân biệt bốn thiết bị trong demo. | [network.c](../src/network.c), [tham số dòng lệnh](../src/options.c) |
+| §2.1–2.2, tr. 15–16 — Socket và cấu trúc địa chỉ | Sử dụng socket IPv4. `127.0.0.1` là địa chỉ loopback để các tiến trình trên máy giao tiếp. Cổng 7001–7004 phân biệt bốn thiết bị khi chạy thủ công. | [network.c](../src/network.c), [tham số dòng lệnh](../src/options.c) |
 | §2.3, tr. 22 — TCP server/client | Phía server dùng `socket → bind → listen → accept`. Phía client dùng `socket → connect`. Sau kết nối, hai bên gửi và nhận byte bằng `send` và `recv`. | [network.c](../src/network.c), [server.c](../src/server.c), [client.c](../src/client.c) |
 | §2.4, tr. 41 — UDP sender/receiver | CLI bật broadcast, gửi `SCAN <app_id>` đến cổng khám phá mặc định 9999. Mỗi thiết bị nhận bằng `recvfrom` và trả riêng về địa chỉ nguồn bằng `sendto`; CLI gom kết quả trong thời hạn chờ và lọc ID trùng. | [scan_send và scan_collect](../src/discovery.c), [serve_scan](../src/server.c) |
 | §3.1, tr. 48 — Chế độ socket | Socket mới được `accept` đặt nonblocking. Hàm kết nối có timeout sử dụng trạng thái sẵn sàng và kiểm tra kết quả kết nối. Khi `recv` trả 0 thì bên kia đã đóng luồng gửi. | [net_set_nonblock và net_tcp_connect](../src/network.c), [accept_clients và serve_client](../src/server.c) |
@@ -19,6 +19,8 @@ Nguồn đối chiếu là bài giảng IT4062 *Thực hành Lập trình mạng
 | §3.4, tr. 71 — Đa luồng | Bài kiểm thử tải dùng `pthread_create` để giả lập nhiều client. Các luồng này thuộc chương trình tạo tải. Server mô phỏng chính dùng event loop `poll()`. | [loadtest.c](../src/tests/load/loadtest.c), [server.c](../src/server.c) |
 
 ## 2. Lần theo code khi đọc cảm biến từ controller
+
+Sơ đồ dùng cổng của [cách chạy thủ công](HUONG_DAN_SU_DUNG.md). Với `bash demo.sh`, UDP quét trên cổng `19999` và cảm biến `S01` nghe TCP trên cổng `17001`. Các cổng cụ thể của từng thiết bị nằm trong [dữ liệu mẫu](DU_LIEU_DEMO.sql).
 
 ```text
 Controller CLI ── TCP/giao thức đồ án ──> SENSOR :7001

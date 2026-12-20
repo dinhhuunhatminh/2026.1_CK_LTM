@@ -1,7 +1,6 @@
 # Tài liệu thiết kế – Hệ thống mô phỏng chăm sóc vườn cây tự động
 
-> Trạng thái: **bản nháp v0.1** để cả nhóm đọc và góp ý trước khi code.
-> Ngôn ngữ: **C (C11, POSIX)**, build/chạy trên **WSL (Ubuntu)** bằng `gcc` + `make`.
+Tài liệu mô tả hai chương trình C11 trên Ubuntu/WSL và giao thức giữa chúng. Xem [hướng dẫn chạy](README.md) và [đề bài](De_bai.md).
 
 ---
 
@@ -21,7 +20,7 @@ Hệ thống gồm hai loại chương trình, giao tiếp qua socket theo mô h
   │ controller │        DEVICE <id> <type> <port>  ├───────────────┤
   │            │                                   │ device_sim    │ pump    P01  tcp:7002
   │ (CLI menu) │ ═══════ TCP, giao thức text ════► ├───────────────┤
-  │            │   CONNECT / SET / GET / PUMP ...  │ device_sim    │ fert    F01  tcp:7003
+  │            │   CONNECT / SET / DATA / PUMP ...  │ device_sim    │ fert    F01  tcp:7003
   └────────────┘                                   ├───────────────┤
                                                    │ device_sim    │ light   L01  tcp:7004
                                                    └───────────────┘
@@ -39,7 +38,7 @@ Hệ thống gồm hai loại chương trình, giao tiếp qua socket theo mô h
 | D5 | **Tách logic thuần khỏi I/O** (parser, auth, lịch, quy tắc tưới/bón/đèn nhận thời gian & dữ liệu qua tham số) | Để đạt coverage > 90% bằng unit test không cần socket. Phần socket mỏng, được phủ bằng integration test trên loopback. |
 | D6 | **Đồng hồ giả lập có hệ số tăng tốc** (`--timescale`) | Lịch "tưới 6:00 sáng", chu kỳ T phút... không thể chờ thật khi test. Test và demo chạy nhanh 60×–3600×. |
 | D7 | **Bơm/bón phân tự hỏi cảm biến qua TCP** (như một client bình thường), cảm biến mô phỏng đất | Hệ thống phải tự động chạy kể cả khi controller tắt. Đóng được vòng lặp mô phỏng: khô → tưới → ẩm lên. |
-| D8 | Trạng thái thiết bị (mật khẩu, tham số, token) lưu file; log ghi file riêng từng thiết bị | Đổi mật khẩu phải bền qua lần khởi động lại; yêu cầu "ghi log trên mỗi thiết bị". |
+| D8 | Cấu hình lưu bằng tệp hoặc SQLite. Bảng phiên xác thực của thiết bị nằm trong RAM. Mỗi thiết bị ghi nhật ký riêng. | Đổi mật khẩu phải bền qua lần khởi động lại; yêu cầu "ghi log trên mỗi thiết bị". |
 
 ---
 
@@ -56,6 +55,7 @@ FinalProject/
 │   ├── sensor.c, pump.c, fertilizer.c, light.c
 │   ├── protocol*.c, network.c, sensor_link.c # giao thức, socket và liên kết cảm biến
 │   ├── garden.c, garden_store.c             # thao tác với vườn và lưu dữ liệu
+│   ├── sqlite_store.c                      # lưu trữ SQLite khi dùng --db
 │   ├── support.c, runtime.c                # dữ liệu đầu vào, đồng hồ và nhật ký
 │   └── tests/                              # unit, integration và chịu tải
 ├── include/                               # header theo nhóm chức năng
@@ -74,7 +74,7 @@ Luồng điều khiển bắt đầu ở `menu_run()` trong `menu.c`, rồi đi 
 - Văn bản ASCII, **mỗi thông điệp một dòng**, kết thúc bằng `\n` (chấp nhận `\r\n`). Tối đa **512 byte/dòng**; dài hơn → `202 BAD ARGUMENT` và bỏ phần thừa đến khi gặp `\n`.
 - Các trường cách nhau **một dấu cách**. Mật khẩu / ID / token **không chứa khoảng trắng**.
 - Số thực dùng dấu chấm (`12.5`), giờ dùng `HH:MM` 24 giờ.
-- **ID thiết bị**: 1–16 ký tự `[A-Za-z0-9_-]`, duy nhất trong hệ thống (cấu hình lúc khởi động). **ID ứng dụng (controller)**: 16 ký tự hex ngẫu nhiên, sinh lần chạy đầu và lưu file.
+- **ID thiết bị**: 1–16 ký tự `[A-Za-z0-9_-]`, duy nhất trong hệ thống (cấu hình lúc khởi động). **ID ứng dụng (controller)**: 16 ký tự hex ngẫu nhiên, sinh lần chạy đầu và lưu trong tệp hoặc SQLite.
 - **Token**: 16 ký tự hex, lấy từ `/dev/urandom`.
 
 ### 3.2. Xử lý truyền dòng (TCP stream)
@@ -85,7 +85,7 @@ TCP là dòng byte, không giữ ranh giới thông điệp: một `recv()` có 
 recv() → append vào buf → lặp: tìm '\n' → cắt ra 1 dòng → xử lý → dịch phần còn lại lên đầu
 ```
 
-Gửi dùng `send_all()` (lặp đến khi gửi đủ, xử lý `EINTR`/gửi một phần, dùng `MSG_NOSIGNAL`). Đây là phần "Xử lý truyền dòng" và được unit test với các ca: nửa dòng, nhiều dòng một lần, dòng quá dài, `\r\n`, byte rỗng.
+Gửi dùng `net_send_all()` (lặp đến khi gửi đủ, xử lý `EINTR`/gửi một phần, dùng `MSG_NOSIGNAL`). Đây là phần "Xử lý truyền dòng" và được unit test với các ca: nửa dòng, nhiều dòng một lần, dòng quá dài, `\r\n`, byte rỗng.
 
 ### 3.3. Quét thiết bị (UDP, cổng 9999)
 
@@ -99,7 +99,7 @@ device     → unicast về : DEVICE <device_id> <type> <tcp_port>\n
 `type` ∈ `SENSOR | PUMP | FERT | LIGHT`. Thông điệp sai định dạng bị bỏ qua (không trả lời).
 Controller gom phản hồi trong **2 giây**, hiển thị loại + ID, người dùng chọn thêm vào vườn.
 
-> **Đã kiểm chứng trên WSL2:** hai socket UDP cùng nghe cổng quét (`SO_REUSEADDR` + `SO_REUSEPORT`) đều nhận được gói gửi tới `255.255.255.255`. Ngược lại, gói gửi unicast tới `127.0.0.1:9999` chỉ tới **một** trong các socket (kernel chia tải giữa các socket cùng cổng). Vì vậy controller chỉ broadcast tới `255.255.255.255`, **không** gửi thêm tới `127.0.0.1`, để không bỏ sót hoặc trùng thiết bị. Địa chỉ và cổng quét để dạng tham số, phục vụ kiểm thử.
+Mặc định controller gửi broadcast đến `255.255.255.255:9999`. Khi thử một cảm biến, có thể dùng unicast `127.0.0.1:9999`. Nếu nhiều thiết bị cùng nghe một cổng, bản tin unicast có thể chỉ đến một thiết bị. [demo.sh](demo.sh) dùng broadcast trên loopback `127.255.255.255:19999` để quét các thiết bị mẫu trên cùng máy.
 
 ### 3.4. Kết nối & xác thực (TCP)
 
@@ -121,7 +121,7 @@ S: 200 BAD PASSWORD                                  (sai mật khẩu)
 | Mã | Ý nghĩa |
 |---|---|
 | 100 | OK |
-| 150 | OK, theo sau là N dòng dữ liệu (dùng cho `LOG`) — dòng đầu: `150 LOG <N>` |
+| 150 | Dòng đầu là `150 LOG <N>` hoặc `150 HISTORY <N>`, theo sau là N dòng dữ liệu |
 | 200 | BAD PASSWORD |
 | 201 | BAD TOKEN |
 | 202 | BAD ARGUMENT (thiếu / sai kiểu / ngoài khoảng cho phép) |
@@ -201,16 +201,16 @@ S: 100 OK
 C: 5b1e77a09c3d4f21 SET SCHEDULE 06:00,17:30
 S: 100 OK
 C: 5b1e77a09c3d4f21 PUMP 2.5
-S: 100 OK watered=2.5
+S: 100 OK watered=2.500
 C: 5b1e77a09c3d4f21 SET HMIN 120
-S: 202 BAD ARGUMENT hmin must be in [0,hmax)
+S: 202 BAD ARGUMENT invalid pump parameter
 C: 5b1e77a09c3d4f21 LOG 2
 S: 150 LOG 2
-S: 2026-11-15 06:00:00 AUTO schedule watered 2.5L moisture=41.2
-S: 2026-11-15 09:13:20 CMD app=9f3a1c0b PUMP 2.5L
+S: 2026-11-15 06:00:00 AUTO schedule watered=2.500 moisture=41.2
+S: 2026-11-15 09:13:20 CMD app=9f3a1c0b PUMP watered=2.500
 ```
 
-Có thể thử thủ công bằng `nc 127.0.0.1 7002` rồi gõ lệnh.
+Ví dụ giả định bơm đã liên kết với cảm biến đang bật. Có thể thử thủ công bằng `nc 127.0.0.1 7002` rồi gõ lệnh.
 
 ---
 
@@ -222,7 +222,7 @@ Có thể thử thủ công bằng `nc 127.0.0.1 7002` rồi gõ lệnh.
 device_sim --type pump --id P01 --port 7002 --password 1234 [--timescale 60] [--state-dir data/] [--log-dir logs/]
 ```
 
-Giá trị mặc định mỗi loại (có thể sửa bằng lệnh `SET`):
+Các giá trị sau áp dụng khi khởi tạo thiết bị mới. Khi chạy `bash demo.sh`, cấu hình ban đầu lấy từ [dữ liệu mẫu](docs/DU_LIEU_DEMO.sql).
 
 | Loại | Mặc định |
 |---|---|
@@ -237,9 +237,9 @@ Nếu có file trạng thái trong `--state-dir` (`<id>.state`) thì **ưu tiên
 
 Một `poll()` theo dõi: socket UDP scan, socket TCP listen, các socket TCP client. `timeout` của `poll` = thời gian tới tick kế tiếp (tối đa 1 giây thật). Mỗi vòng:
 
-1. Xử lý fd sẵn sàng: UDP → trả lời SCAN; listen → `accept` (non-blocking); client → `recv` → `linebuf` → từng dòng đi qua `proto_parse` → handler theo loại thiết bị → `send_all`.
-2. Nếu tới hạn → `device_tick(now_sim)`: chạy các quy tắc tự động bên dưới.
-3. Đóng kết nối khi client ngắt / lỗi / im lặng quá 120 giây.
+1. [server_step()](src/server.c) gọi `device_tick()`, tính thời gian chờ rồi gọi `poll()`.
+2. Khi `poll()` trả về, server cập nhật các tác vụ định kỳ và xử lý socket sẵn sàng. UDP nhận yêu cầu quét, TCP nhận kết nối hoặc đọc dữ liệu từng client.
+3. Mỗi dòng hoàn chỉnh được chuyển tới [device_handle_line()](src/device.c). Server đóng kết nối khi client ngắt, gặp lỗi hoặc im lặng quá 120 giây.
 
 Tối đa 64 kết nối đồng thời mỗi thiết bị (mảng `struct pollfd` cố định).
 
@@ -325,16 +325,17 @@ Lệnh `LOG [n]` đọc lại n dòng cuối của file này.
 ### 5.1. Chức năng (menu CLI)
 
 ```
-=== Garden Controller (app_id: 9f3a1c0b7d2e4a58) ===
-1. Quản lý vườn      (thêm / sửa / xóa / liệt kê / chi tiết)
-2. Quét thiết bị     (UDP broadcast, thêm vào vườn đang chọn)
-3. Thiết bị trong vườn → chọn thiết bị:
-      a. Kết nối (nhập mật khẩu)      b. Đổi mật khẩu
-      c. Bật/Tắt                       d. Xem thông tin / thông số / trạng thái / dữ liệu
-      e. Thiết lập thông số            f. Điều khiển trực tiếp (tưới / bón / đèn)
-      g. Xem log thiết bị              h. Xóa thiết bị khỏi vườn
+--- Quản lý vườn ---
+1. Liệt kê danh sách vườn
+2. Xem chi tiết vườn
+3. Thêm vườn mới
+4. Sửa thông tin vườn
+5. Xóa vườn
+6. Chọn vườn đang làm việc
 0. Thoát
 ```
+
+Mục `6` mở menu của vườn đã chọn. Từ đó, mục `1` xem chi tiết vườn, mục `2` quét thiết bị, mục `3` mở danh sách thiết bị. Chọn một thiết bị để kết nối, đổi mật khẩu, bật/tắt, đọc dữ liệu, thiết lập thông số, điều khiển, xem log hoặc xóa khỏi vườn. Phím `0` ở menu con quay lại một cấp. Phím `0` ở **Quản lý vườn** thoát controller.
 
 Menu gọi `discovery.c` để quét UDP và `client.c` để giao tiếp TCP. Phần quản lý và lưu vườn dùng `garden.c` và `garden_store.c`.
 
@@ -347,7 +348,9 @@ Garden { id, name, crop (loại cây), area (m²), note, devices[ ≤ 32 ] }
 Device { device_id, type, host, port, token (có thể rỗng) }
 ```
 
-Lưu trong `data/controller/gardens.txt` (text, mỗi vườn một block) và `data/controller/app_id.txt`. Token được lưu để lần chạy sau dùng lại, nếu bị từ chối (`201`) thì hỏi mật khẩu để `CONNECT` lại. Mật khẩu thiết bị **không** lưu.
+Mặc định controller lưu vườn và ID ứng dụng trong `data/controller/gardens.txt` và `data/controller/app_id.txt`. Với `--db`, [sqlite_store.c](src/sqlite_store.c) lưu dữ liệu controller, cấu hình thiết bị và lịch sử đo trong SQLite.
+
+Controller lưu token cho từng thiết bị. Khi tiến trình thiết bị khởi động lại, bảng phiên trong RAM bị xóa. Nếu token cũ bị từ chối (`201`), controller hỏi lại mật khẩu, gửi `CONNECT` và thử lại lệnh một lần. Tắt nguồn bằng `POWER OFF` vẫn giữ tiến trình và phiên xác thực.
 
 ### 5.3. Client TCP
 
@@ -357,21 +360,14 @@ Lưu trong `data/controller/gardens.txt` (text, mỗi vườn một block) và `
 
 ## 6. Kiểm thử
 
-### 6.1. Unit test (mục tiêu coverage ≥ 90 %)
+| Lệnh | Nội dung kiểm tra |
+|---|---|
+| `make test` | Chạy unit test và integration test, bao gồm giao tiếp qua socket trên loopback. |
+| `make coverage-unit` | Dùng GCC/gcov và [script đo độ bao phủ](src/tests/report_coverage.py) để kiểm tra tỷ lệ dòng được unit test thực thi phải lớn hơn 90%. |
+| `make coverage` | Đo cả unit và integration test. Kết quả nằm ở `build/coverage/lines.txt`. Nếu có gcovr, Make tạo thêm báo cáo HTML. |
+| `make loadtest` | Thử 32 ID ứng dụng riêng, các mức 16, 64 và 100 client, sau đó kiểm tra lệnh TCP bị chia nhỏ hoặc ghép chung. |
 
-- Framework: `src/tests/minitest.h` (macro `ASSERT_EQ`, `ASSERT_STR_EQ`, …), không cần cài thêm thư viện.
-- Đo coverage: `gcc --coverage` + `gcovr` (hoặc `lcov`). Lệnh: `make coverage` → `build/coverage/index.html`.
-- Các nhóm test: `linebuf` (ranh giới dòng), `proto` (parse hợp lệ/không hợp lệ cho từng lệnh), `session` (token, giới hạn, khóa 30s), `dev_*` (từng nhánh quy tắc tưới/bón/đèn với thời gian & giá trị cho trước), `store` (lưu/đọc/hỏng file), `garden` (CRUD + lưu file), `simclock`.
-- **Integration test** chạy device thật trên `127.0.0.1` với cổng ngẫu nhiên, controller API thật: scan → connect → set → get → đổi mật khẩu → log. Các ca này kiểm tra đường đi qua `server.c`, `network.c` và `client.c`.
-
-### 6.2. Test chịu tải (`src/tests/load/loadtest.c`)
-
-Dùng pthread tạo N client (mặc định 100, tăng dần 100 → 500 → 1000) đồng thời tới một device:
-- mỗi client: `CONNECT` + 50 lệnh `STATUS/PARAMS/SET` xen kẽ;
-- thêm kịch bản "kết nối rồi gửi từng byte một" và "gửi nhiều lệnh dính nhau" để kiểm tra stream;
-- báo cáo: tổng lệnh/giây, độ trễ trung bình / p95 / max, số lỗi, số kết nối bị từ chối.
-
-Kết quả (bảng + biểu đồ) đưa vào báo cáo. Giới hạn 64 kết nối đồng thời sẽ được **đo và ghi nhận**; nếu quá thấp thì nâng theo kết quả test (đổi sang mảng cấp phát động).
+Xem [đặc tả từng ca](docs/USE_CASE_VA_UNIT_TEST.md), [kết quả và giới hạn](docs/DEMO_VA_KIEM_THU.md) và [mã kiểm thử tải](src/tests/load/loadtest.c).
 
 ---
 
@@ -394,60 +390,3 @@ Kết quả (bảng + biểu đồ) đưa vào báo cáo. Giới hạn 64 kết 
 | Lấy thông tin/thông số mỗi loại thiết bị | 2 | `INFO`, `STATUS`, `PARAMS`, `DATA`, `HISTORY` |
 | Ghi log trên mỗi thiết bị | 1 | §4.4 + lệnh `LOG` |
 | Quản lý thông tin vườn cây | 1 | §5.2 |
-
----
-
-## 8. Phân công & kế hoạch commit
-
-Nhóm **2 người**:
-
-| Ký hiệu | Họ tên | MSSV |
-|---|---|---|
-| **A** | Đinh Hữu Nhật Minh | 20235778 |
-| **B** | Lại Việt Cường | _(điền)_ |
-
-Phạm vi kiến thức: đã học tới **ghép kênh (select/poll)**, nên dùng `poll()` như thiết kế; **không** dùng fork/thread cho server (thread chỉ dùng trong chương trình test tải), **không** làm TLS/OpenSSL.
-
-### 8.1. Phân công dài hạn
-
-| | A – Đinh Hữu Nhật Minh | B – Lại Việt Cường |
-|---|---|---|
-| Nền tảng | tài liệu, `.gitignore`, khung dự án, `Makefile`, `minitest.h`, `linebuf` | `proto`, `util`, `simclock`, `log`, `netutil` |
-| Phía thiết bị | `session`, `store`, `server.c` (poll), `dev_sensor`, `dev_pump`, `dev_fert`, `dev_light` | – |
-| Phía controller | – | `appid`, `garden`, `scan`, `client`, menu CLI |
-| Kiểm thử | unit test các module của mình, integration test phía device | unit test các module của mình, integration test controller, `loadtest.c` |
-| Tài liệu | báo cáo: chương giao thức & thiết bị | báo cáo: chương controller & kiểm thử; slide chia đôi |
-
-Quy ước: mỗi người commit bằng **tài khoản git của chính mình**, mỗi commit nhỏ, gồm code + test đi kèm, `make test` phải chạy xanh trước khi commit. Cả hai đẩy thẳng lên `main`; **luôn `git pull` trước khi bắt đầu làm** để tránh xung đột, và chỉ `git add` đúng các file của commit đó.
-
-### 8.2. Hôm nay (15/11/2026): 6 commit, cách nhau ≥ 30 phút
-
-| Thứ tự | Người | Nội dung |
-|---|---|---|
-| 1 | A – Minh | `docs`: `De_bai.md`, `DESIGN.md`, `.gitignore`, `README.md` khung |
-| 2 | A – Minh | Khung dự án: thư mục, `Makefile` (build/test/coverage), `src/tests/minitest.h`, 1 test mẫu chạy trên WSL |
-| 3 | A – Minh | `common/linebuf` + unit test (xử lý truyền dòng); điền tên thành viên vào README; thêm `docs/THU_TU_COMMIT.md` |
-| 4 | B – Cường | `common/proto` (parse lệnh, bảng mã phản hồi) + unit test |
-| 5 | B – Cường | `common/util`, `simclock`, `log` + unit test |
-| 6 | B – Cường | `common/netutil` (tạo socket, `send_all`, đọc có timeout) + test loopback |
-
-Commit 1 đến 3 do A làm trước. B bắt đầu từ commit 4, sau khi `git pull` và cách commit 3 ít nhất 30 phút. Hướng dẫn chi tiết cho B: xem `docs/THU_TU_COMMIT.md`.
-
-### 8.3. Các tuần sau (dự kiến)
-
-| Tuần | A | B |
-|---|---|---|
-| 2 | `session`, `store`, `server.c` (poll: UDP + TCP + timer), lệnh chung | `appid`, `garden`, `scan` (UDP), `client` |
-| 3 | `dev_sensor`, `dev_pump` | menu CLI, thiết lập thông số, điều khiển trực tiếp |
-| 4 | `dev_fert`, `dev_light`, log | integration test controller ↔ device, `loadtest.c` |
-| 5 | bù coverage > 90 %, sửa lỗi | báo cáo, slide, số liệu chịu tải |
-
----
-
-## 9. Đã chốt / còn mở
-
-**Đã chốt:** nhóm 2 người; dùng WSL; `poll()` đơn luồng; không làm TLS.
-
-**Còn mở (chưa ảnh hưởng commit hôm nay):**
-1. Khoảng giá trị và mặc định ở §4.1 có cần theo yêu cầu cụ thể của giảng viên không?
-2. Chấp nhận việc bơm/bón phân tự gọi cảm biến (D7)? Nếu thấy phức tạp, phương án đơn giản hơn là cho controller đọc cảm biến rồi ra lệnh, nhưng khi đó hệ thống không tự động nếu tắt controller.

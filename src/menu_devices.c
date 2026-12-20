@@ -1,6 +1,7 @@
 #include "menu_internal.h"
 #include "support.h"
 
+#include <stdbool.h>
 #include <string.h>
 
 int menu_connect_device(menu_t *m, garden_t *g, garden_device_t *d) {
@@ -145,8 +146,9 @@ static int action_change_passwd(menu_t *m, garden_t *g, garden_device_t *d) {
 static int action_power(menu_t *m, garden_t *g, garden_device_t *d) {
     char choice[32];
 
-    fprintf(m->out, "Trạng thái nguồn (1/ON = Bật, 2/OFF = Tắt): ");
+    fprintf(m->out, "Trạng thái nguồn (1/ON = Bật, 2/OFF = Tắt, 0 = Hủy): ");
     if (menu_read_line(m, choice, sizeof choice) != 0) return -1;
+    if (strcmp(choice, "0") == 0) return 0;
     if (strcmp(choice, "1") == 0 || strcmp(choice, "ON") == 0 || strcmp(choice, "on") == 0) {
         menu_print_command_result(m, g, d, "POWER ON");
     } else if (strcmp(choice, "2") == 0 || strcmp(choice, "OFF") == 0 || strcmp(choice, "off") == 0) {
@@ -158,47 +160,46 @@ static int action_power(menu_t *m, garden_t *g, garden_device_t *d) {
 }
 
 static int action_view_info_data(menu_t *m, garden_t *g, garden_device_t *d) {
-    char choice[32], n_str[32], cmd[64];
-    int n = 20;
+    static const char *const commands[] = {"INFO", "STATUS", "PARAMS", "DATA"};
+    char line[32], cmd[64];
 
-    fprintf(m->out,
-            "\n--- Xem thông tin thiết bị %s (%s) ---\n"
-            "1. Thông tin thiết bị (INFO)\n"
-            "2. Trạng thái hiện tại (STATUS)\n"
-            "3. Tham số cài đặt (PARAMS)\n"
-            "4. Dữ liệu cảm biến mới nhất (DATA)\n"
-            "5. Lịch sử đo cảm biến (HISTORY)\n"
-            "0. Quay lại\n"
-            "Chọn: ",
-            d->device_id, proto_dev_type_str(d->type));
-    fflush(m->out);
-    if (menu_read_line(m, choice, sizeof choice) != 0) return -1;
-
-    if (strcmp(choice, "0") == 0) {
-        return 0;
-    } else if (strcmp(choice, "1") == 0) {
-        menu_print_command_result(m, g, d, "INFO");
-    } else if (strcmp(choice, "2") == 0) {
-        menu_print_command_result(m, g, d, "STATUS");
-    } else if (strcmp(choice, "3") == 0) {
-        menu_print_command_result(m, g, d, "PARAMS");
-    } else if (strcmp(choice, "4") == 0) {
-        menu_print_command_result(m, g, d, "DATA");
-    } else if (strcmp(choice, "5") == 0) {
-        fprintf(m->out, "Số mẫu lịch sử muốn xem (để trống = 20): ");
-        if (menu_read_line(m, n_str, sizeof n_str) != 0) return -1;
-        if (n_str[0] == '\0') {
-            menu_print_command_result(m, g, d, "HISTORY");
-        } else if (util_parse_int(n_str, 1, 10000, &n) == 0) {
-            snprintf(cmd, sizeof cmd, "HISTORY %d", n);
-            menu_print_command_result(m, g, d, cmd);
-        } else {
-            fprintf(m->out, "Lỗi: số mẫu phải là số nguyên dương.\n");
+    for (;;) {
+        int choice, n;
+        bool sensor = d->type == DEV_SENSOR;
+        fprintf(m->out,
+                "\n--- Xem thông tin thiết bị %s (%s) ---\n"
+                "1. Thông tin thiết bị (INFO)\n"
+                "2. Trạng thái hiện tại (STATUS)\n"
+                "3. Tham số cài đặt (PARAMS)\n",
+                d->device_id, proto_dev_type_str(d->type));
+        if (sensor) {
+            fprintf(m->out, "4. Dữ liệu cảm biến mới nhất (DATA)\n"
+                            "5. Lịch sử đo cảm biến (HISTORY)\n");
         }
-    } else {
-        fprintf(m->out, "Lựa chọn không hợp lệ.\n");
+        fprintf(m->out, "0. Quay lại menu thiết bị\nChọn: ");
+        fflush(m->out);
+        if (menu_read_line(m, line, sizeof line) != 0) return -1;
+        if (strcmp(line, "0") == 0) return 0;
+
+        if (util_parse_int(line, 1, sensor ? 5 : 3, &choice) != 0) {
+            fprintf(m->out, "Lựa chọn không hợp lệ.\n");
+        } else if (choice < 5) {
+            menu_print_command_result(m, g, d, commands[choice - 1]);
+        } else {
+            fprintf(m->out, "Số mẫu lịch sử (Enter = 20, 0 = quay lại): ");
+            fflush(m->out);
+            if (menu_read_line(m, line, sizeof line) != 0) return -1;
+            if (strcmp(line, "0") == 0) continue;
+            if (line[0] == '\0') {
+                menu_print_command_result(m, g, d, "HISTORY");
+            } else if (util_parse_int(line, 1, 10000, &n) == 0) {
+                snprintf(cmd, sizeof cmd, "HISTORY %d", n);
+                menu_print_command_result(m, g, d, cmd);
+            } else {
+                fprintf(m->out, "Lỗi: số mẫu phải là số nguyên dương.\n");
+            }
+        }
     }
-    return 0;
 }
 
 static void device_action_loop(menu_t *m, garden_t *g, garden_device_t *d) {
@@ -213,7 +214,7 @@ static void device_action_loop(menu_t *m, garden_t *g, garden_device_t *d) {
                 "c. Bật/Tắt                       d. Xem thông tin / thông số / trạng thái / dữ liệu\n"
                 "e. Thiết lập thông số            f. Điều khiển trực tiếp (tưới / bón / đèn)\n"
                 "g. Xem log thiết bị              h. Xóa thiết bị khỏi vườn\n"
-                "0. Quay lại\n"
+                "0. Quay lại danh sách thiết bị\n"
                 "Chọn: ",
                 d->device_id, proto_dev_type_str(d->type), d->host, d->port,
                 d->token[0] ? "đã có token" : "chưa kết nối");
@@ -255,7 +256,6 @@ static void device_action_loop(menu_t *m, garden_t *g, garden_device_t *d) {
 int menu_manage_devices(menu_t *m) {
     garden_t *g;
     char line[64];
-    int choice = 0;
 
     if (m == NULL) {
         return -1;
@@ -265,29 +265,25 @@ int menu_manage_devices(menu_t *m) {
         fprintf(m->out, "Lỗi: vui lòng tạo hoặc chọn một vườn trước.\n");
         return 0;
     }
-    if (g->device_count == 0) {
-        fprintf(m->out, "Vườn '%s' chưa có thiết bị nào. Hãy dùng mục '2. Quét thiết bị'.\n",
-                g->name);
-        return 0;
+    for (;;) {
+        int choice;
+        fprintf(m->out, "\n--- Thiết bị trong vườn '%s' (#%d) ---\n", g->name, g->id);
+        if (g->device_count == 0) {
+            fprintf(m->out, "Vườn '%s' chưa có thiết bị nào. Quay lại để quét thiết bị.\n", g->name);
+        }
+        for (int i = 0; i < g->device_count; i++) {
+            const garden_device_t *d = &g->devices[i];
+            fprintf(m->out, "%d. %s (%s) - %s:%d [%s]\n",
+                    i + 1, d->device_id, proto_dev_type_str(d->type), d->host, d->port,
+                    d->token[0] ? "đã có token" : "chưa kết nối");
+        }
+        fprintf(m->out, "0. Quay lại menu vườn\nChọn: ");
+        fflush(m->out);
+        if (menu_read_line(m, line, sizeof line) != 0 || strcmp(line, "0") == 0) return 0;
+        if (util_parse_int(line, 1, g->device_count, &choice) == 0) {
+            device_action_loop(m, g, &g->devices[choice - 1]);
+        } else {
+            fprintf(m->out, "Lỗi: STT thiết bị không hợp lệ.\n");
+        }
     }
-
-    fprintf(m->out, "\n--- Thiết bị trong vườn '%s' (#%d) ---\n", g->name, g->id);
-    for (int i = 0; i < g->device_count; i++) {
-        const garden_device_t *d = &g->devices[i];
-        fprintf(m->out, "  %d. %s (%s) - %s:%d [%s]\n",
-                i + 1, d->device_id, proto_dev_type_str(d->type), d->host, d->port,
-                d->token[0] ? "đã có token" : "chưa kết nối");
-    }
-    fprintf(m->out, "Chọn STT thiết bị (0 để quay lại): ");
-    fflush(m->out);
-    if (menu_read_line(m, line, sizeof line) != 0 ||
-        strcmp(line, "0") == 0 || line[0] == '\0') {
-        return 0;
-    }
-    if (util_parse_int(line, 1, g->device_count, &choice) != 0) {
-        fprintf(m->out, "Lỗi: STT thiết bị không hợp lệ.\n");
-        return 0;
-    }
-    device_action_loop(m, g, &g->devices[choice - 1]);
-    return 0;
 }

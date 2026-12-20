@@ -1,5 +1,6 @@
 #include "garden_internal.h"
 #include "support.h"
+#include "sqlite_store.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -49,6 +50,8 @@ int garden_save(const garden_list_t *list, const char *dir) {
     if (list == NULL || dir == NULL || dir[0] == '\0') {
         return -1;
     }
+    const char *db = sqlite_path(dir);
+    if (db) return sqlite_garden_save(db, list);
     n = snprintf(path, sizeof path, "%s/%s", dir, GARDEN_FILENAME);
     if (n < 0 || (size_t)n >= sizeof path || ensure_dir(dir) != 0) {
         return -1;
@@ -132,6 +135,8 @@ int garden_load(garden_list_t *list, const char *dir) {
     if (list == NULL || dir == NULL || dir[0] == '\0') {
         return GARDEN_ERR;
     }
+    const char *db = sqlite_path(dir);
+    if (db) return sqlite_garden_load(db, list);
     n = snprintf(path, sizeof path, "%s/%s", dir, GARDEN_FILENAME);
     if (n < 0 || (size_t)n >= sizeof path) {
         return GARDEN_ERR;
@@ -279,6 +284,8 @@ int appid_get(const char *dir, char *out_id, size_t out_sz) {
     if (dir == NULL || dir[0] == '\0' || out_id == NULL || out_sz < APPID_BUF_SIZE) {
         return -1;
     }
+    const char *db = sqlite_path(dir);
+    if (db) return sqlite_appid(db, out_id, out_sz);
     n = snprintf(path, sizeof path, "%s/%s", dir, APPID_FILENAME);
     if (n < 0 || (size_t)n >= sizeof path) {
         return -1;

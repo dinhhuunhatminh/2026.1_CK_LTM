@@ -1,5 +1,6 @@
 #include "device_handlers.h"
 #include "support.h"
+#include "sqlite_store.h"
 #include <float.h>
 #include <stdio.h>
 #include <math.h>
@@ -127,6 +128,16 @@ int device_sensor_tick(device_t *d, int64_t real_now_ms) {
     if (now < d->sensor.updated_sec) return 0; /* không chạy lùi nếu đồng hồ thật bị chỉnh */
     recorded = sensor_tick(&d->sensor, now);
     if (recorded > 0) {
+        const char *db = sqlite_path(d->state_dir);
+        if (db) {
+            d->pending_samples += (size_t)recorded;
+            if (d->pending_samples > d->sensor.count) d->pending_samples = d->sensor.count;
+            if (sqlite_samples_save(db, d->id, &d->sensor, d->pending_samples) == 0) {
+                d->pending_samples = 0;
+            } else {
+                log_write(&d->log, now, LOG_SRC_WARN, "cannot save sensor samples to SQLite");
+            }
+        }
         size_t start = (d->sensor.next + SENSOR_HISTORY_CAP - (size_t)recorded) % SENSOR_HISTORY_CAP;
         for (int i = 0; i < recorded; i++) {
             const sensor_sample_t *s = &d->sensor.history[(start + (size_t)i) % SENSOR_HISTORY_CAP];

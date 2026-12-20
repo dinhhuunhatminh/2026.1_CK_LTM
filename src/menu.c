@@ -1,4 +1,5 @@
 #include "menu_internal.h"
+#include "sqlite_store.h"
 #include "support.h"
 
 #include <string.h>
@@ -17,11 +18,7 @@ void menu_refresh_selection(menu_t *m) {
         garden_find(&m->gardens, m->current_garden_id) != NULL) {
         return;
     }
-    if (m->gardens.count > 0) {
-        m->current_garden_id = m->gardens.items[0].id;
-    } else {
-        m->current_garden_id = 0;
-    }
+    m->current_garden_id = 0;
 }
 
 int menu_init(menu_t *m, const char *data_dir, FILE *in, FILE *out) {
@@ -48,6 +45,7 @@ int menu_init(menu_t *m, const char *data_dir, FILE *in, FILE *out) {
     garden_list_init(&m->gardens);
     rc = garden_load(&m->gardens, m->data_dir);
     if (rc == GARDEN_ERR) {
+        if (sqlite_path(m->data_dir)) return -1;
         fprintf(m->out, "Cảnh báo: file gardens.txt bị lỗi, khởi tạo danh sách vườn rỗng.\n");
         garden_list_init(&m->gardens);
     }
@@ -86,41 +84,5 @@ garden_t *menu_current_garden(menu_t *m) {
 }
 
 int menu_run(menu_t *m) {
-    char line[64];
-
-    if (m == NULL) {
-        return -1;
-    }
-    for (;;) {
-        garden_t *cur = menu_current_garden(m);
-        fprintf(m->out,
-                "\n=== Garden Controller (app_id: %s) ===\n"
-                "Vườn hiện tại: %s (#%d)\n"
-                "1. Quản lý vườn      (thêm / sửa / xóa / liệt kê / chi tiết)\n"
-                "2. Quét thiết bị     (UDP broadcast, thêm vào vườn đang chọn)\n"
-                "3. Thiết bị trong vườn\n"
-                "0. Thoát\n"
-                "Chọn: ",
-                m->app_id,
-                cur ? cur->name : "(chưa chọn)",
-                cur ? cur->id : 0);
-        fflush(m->out);
-
-        if (menu_read_line(m, line, sizeof line) != 0) {
-            break;
-        }
-        if (strcmp(line, "0") == 0) {
-            fprintf(m->out, "Tạm biệt.\n");
-            break;
-        } else if (strcmp(line, "1") == 0) {
-            menu_manage_gardens(m);
-        } else if (strcmp(line, "2") == 0) {
-            menu_scan_and_add(m);
-        } else if (strcmp(line, "3") == 0) {
-            menu_manage_devices(m);
-        } else {
-            fprintf(m->out, "Lựa chọn không hợp lệ, vui lòng chọn từ 0 đến 3.\n");
-        }
-    }
-    return 0;
+    return menu_manage_gardens(m);
 }

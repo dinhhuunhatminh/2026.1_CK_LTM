@@ -1,4 +1,5 @@
 #include "device_types.h"
+#include "sqlite_store.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -121,6 +122,8 @@ int store_save(const store_t *s, const char *dir, const char *device_id) {
     if (!s || s->password[0] == '\0' || build_path(path, sizeof path, dir, device_id) != 0) {
         return -1;
     }
+    const char *db = sqlite_path(dir);
+    if (db) return sqlite_settings_save(db, device_id, s);
     if (mkdir(dir, 0700) != 0 && errno != EEXIST) {
         return -1;
     }
@@ -160,6 +163,8 @@ int store_load(store_t *s, const char *dir, const char *device_id) {
     if (!s || build_path(path, sizeof path, dir, device_id) != 0) {
         return STORE_ERR;
     }
+    const char *db = sqlite_path(dir);
+    if (db) return sqlite_settings_load(db, device_id, s);
     f = fopen(path, "r");
     if (!f) {
         return errno == ENOENT ? STORE_NOT_FOUND : STORE_ERR;

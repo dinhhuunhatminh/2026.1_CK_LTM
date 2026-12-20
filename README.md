@@ -9,26 +9,41 @@
 
 Đề bài chi tiết: [De_bai.md](De_bai.md). Thiết kế và giao thức: [DESIGN.md](DESIGN.md).
 
-## Thành viên
+## Chạy nhanh trên Ubuntu hoặc WSL
 
-| Họ tên | MSSV | Phụ trách |
-|---|---|---|
-| Đinh Hữu Nhật Minh | 20235778 | Phía thiết bị (`device_sim`) và các hàm dùng chung |
-| Lại Việt Cường | _(điền)_ | Phía controller (Menu CLI), `proto`, `netutil` |
-
-## Yêu cầu môi trường
-
-- Ubuntu (WSL2 trên Windows hoặc Linux thật)
-- GCC, Make và Python 3. Có thể cài thêm `gcovr` để xuất báo cáo HTML.
+Mở terminal trong thư mục chứa `Makefile` và `demo.sh`. Cài các công cụ sau một lần trên máy mới.
 
 ```bash
 sudo apt update
-sudo apt install build-essential python3
+sudo apt install build-essential libsqlite3-dev python3 util-linux
 ```
 
-## Build và chạy
+Để biên dịch, khởi động tám thiết bị và mở controller trong cùng một terminal, chạy
 
-> Chạy trong WSL/Ubuntu. `make` và `make test` dùng được ngay, tạo cả hai chương trình `build/device_sim` và `build/controller`.
+```bash
+bash demo.sh
+```
+
+**Thử đọc độ ẩm lần đầu** trên dữ liệu mẫu
+
+1. Tại **Quản lý vườn**, chọn `1` để xem bốn vườn. Chọn `6` rồi nhập ID `1` để vào `Vuon Demo`.
+2. Chọn `3` để mở danh sách thiết bị. Chọn cảm biến `S01`, bấm `a` và nhập mật khẩu ban đầu `1234`.
+3. Bấm `d` rồi `4` để đọc độ ẩm và N/P/K. Bấm `5` ngay trong menu này để xem lịch sử đo.
+4. Bấm `0` để lùi từng cấp. Bấm `0` tại **Quản lý vườn** để thoát và dừng các thiết bị do script mở.
+
+Lần đầu, script nạp [dữ liệu mẫu](docs/DU_LIEU_DEMO.sql) vào `data/demo.sqlite3`. Các lần sau sẽ dùng lại dữ liệu đã sửa. Để thử lại từ đầu, thoát phiên đang chạy rồi dùng tên tệp mới, ví dụ `bash demo.sh data/kiem-thu-moi.sqlite3`.
+
+## Tài liệu
+
+| Mục đích | Tài liệu |
+|---|---|
+| Chạy chương trình, hiểu menu và xử lý lỗi | [Hướng dẫn sử dụng](docs/HUONG_DAN_SU_DUNG.md) |
+| Thử từng chức năng và đối chiếu kết quả | [Kịch bản kiểm thử](docs/KICH_BAN_KIEM_THU.md) |
+| Tra cứu 26 use case và 169 ca unit test | [Use case và unit test](docs/USE_CASE_VA_UNIT_TEST.md) |
+| Xem kết quả kiểm thử, độ bao phủ và giới hạn tải | [Demo và kiểm thử](docs/DEMO_VA_KIEM_THU.md) |
+| Ôn phần mạng và lần theo luồng xử lý | [Kiến thức báo cáo](docs/KIEN_THUC_BAO_CAO.md) |
+
+## Biên dịch và kiểm thử
 
 ```bash
 make                # build device_sim, controller
@@ -38,7 +53,9 @@ make coverage       # coverage tổng -> build/coverage/lines.txt
 make loadtest       # chạy bài test chịu tải
 ```
 
-Chạy thử bốn thiết bị và controller (mỗi lệnh một terminal):
+## Chạy thủ công và thử giao thức
+
+Dùng cách này khi cần dừng riêng từng thiết bị. Chạy `make` trước, sau đó mở mỗi lệnh trong một terminal riêng. Chế độ này dùng tệp trạng thái riêng và cổng TCP 7001–7004. Cách liên kết bơm và bộ bón phân với cảm biến có trong [hướng dẫn chạy thủ công](docs/HUONG_DAN_SU_DUNG.md#3-thử-các-thiết-bị-khác).
 
 ```bash
 ./build/device_sim --type sensor --id S01 --port 7001 --password 1234
@@ -48,14 +65,14 @@ Chạy thử bốn thiết bị và controller (mỗi lệnh một terminal):
 ./build/controller
 ```
 
-Có thể thử giao thức thủ công bằng `nc 127.0.0.1 7002`, ví dụ:
+Nếu đã cài `netcat-openbsd`, có thể thử giao thức bằng `nc 127.0.0.1 7002`, ví dụ:
 
 ```
 CONNECT 9f3a1c0b7d2e4a58 1234
 <token nhận được> INFO
 ```
 
-Tham số của `device_sim`: `--type --id --port` (bắt buộc), `--password` (bắt buộc ở lần chạy đầu), `--timescale`, `--state-dir`, `--log-dir`, `--bind`, `--scan-port`. Chạy `./build/device_sim --help` để xem chi tiết. Mật khẩu đã đổi được lưu trong `data/<ID>.state`, log ghi ở `logs/<ID>.log` (giờ UTC).
+Một số tham số của `device_sim`: `--type --id --port` (bắt buộc), `--password` (bắt buộc ở lần chạy đầu), `--timescale`, `--state-dir`, `--log-dir`, `--bind`, `--scan-port`. Chạy `./build/device_sim --help` để xem chi tiết. Mật khẩu đã đổi được lưu trong `data/<ID>.state`, log ghi ở `logs/<ID>.log` (giờ UTC).
 
 Cảm biến đã hỗ trợ `SET INTERVAL <1..1440>`, `DATA`, `HISTORY [n]`,
 `FEED WATER <lít>` và `FEED NPK <N> <P> <K>` (đặt token trước mỗi lệnh).
@@ -89,7 +106,7 @@ Một tick tự động (đọc + cấp nước) có tổng hạn chờ 1 giây 
 `STATUS` có độ ẩm gần nhất, mã phản hồi cảm biến, tổng lít đã xác nhận và mốc tưới/
 thử tưới gần nhất (kể cả lần chưa xác nhận, dùng để tính cooldown).
 Địa chỉ cảm biến phải là IPv4 dạng số. Cấu hình và app_id riêng của bơm được lưu bền;
-mật khẩu cảm biến chỉ lưu trong file state quyền 0600, không trả qua PARAMS hoặc log.
+mật khẩu liên kết nằm trong tệp trạng thái hoặc SQLite tùy cách chạy. PARAMS và log không hiển thị mật khẩu.
 
 Bộ bón phân đã hỗ trợ `SET NMIN/PMIN/KMIN/CONC/VOLUME/NPK_RATIO/SENSOR`
 và `FERTILIZE`. Sau CONNECT tới F01, có thể chạy:
@@ -156,17 +173,11 @@ Khi bảo vệ phần mạng, bắt đầu từ `client.c → server.c`. Khi min
 
 Toàn bộ mã C nằm trong `src/`; test nằm ở `src/tests/{unit,integration,load}/`. Các header dùng chung nằm trong `include/`, tài liệu trong `docs/` và đầu ra biên dịch trong `build/`.
 
-Xem [kịch bản kiểm thử](docs/KICH_BAN_KIEM_THU.md) và [giải thích mã nguồn để báo cáo](docs/KIEN_THUC_BAO_CAO.md).
+Phần lưu trữ SQLite nằm trong [sqlite_store.c](src/sqlite_store.c). Script [demo.sh](demo.sh) khởi động các tiến trình dùng chung một cơ sở dữ liệu.
 
-## Tiến độ
+## Thành viên và phân công
 
-Tuần 4: đã tích hợp bộ bón phân NPK và đèn quang hợp với server, gồm tự động,
-điều khiển trực tiếp, lưu cấu hình, log, unit test và integration test.
-
-- [x] Thiết kế kiến trúc và giao thức
-- [x] Khung dự án, Makefile, framework test
-- [x] Giao thức, socket, đồng hồ giả lập và nhật ký
-- [x] Phía thiết bị (lưu trạng thái, xác thực và server dùng poll(); đã tích hợp đủ cảm biến, bơm, bón phân NPK và đèn quang hợp)
-- [x] Phía controller (Menu CLI quản lý vườn, quét/kết nối và thiết lập/điều khiển thiết bị)
-- [x] Integration test, test chịu tải (`src/tests/integration/test_controller_device.c`, `src/tests/load/loadtest.c`, hướng dẫn tại `docs/DEMO_VA_KIEM_THU.md`)
-- [ ] Báo cáo, slide
+| Thành viên | MSSV | Phụ trách |
+|---|---|---|
+| Đinh Hữu Nhật Minh | 20235778 | Thiết bị mô phỏng, xử lý truyền dòng và kiểm thử phía thiết bị |
+| Lại Việt Cường | 20235666 | Controller, giao thức, tiện ích mạng và kiểm thử chịu tải |

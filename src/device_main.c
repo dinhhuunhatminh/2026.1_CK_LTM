@@ -35,7 +35,8 @@ int main(int argc, char **argv) {
         fprintf(stderr, "Lỗi: %s\n", err);
         return 1;
     }
-    if (server_open(&srv, &dev, opt.bind_ip, opt.port, opt.scan_port) != 0) {
+    const char *scan_bind_ip = opt.scan_bind_ip[0] ? opt.scan_bind_ip : opt.bind_ip;
+    if (server_open_with_scan_bind(&srv, &dev, opt.bind_ip, opt.port, scan_bind_ip, opt.scan_port) != 0) {
         fprintf(stderr, "Lỗi: không mở được cổng TCP %d hoặc UDP %d (đang bị chiếm?)\n",
                 opt.port, opt.scan_port);
         return 1;

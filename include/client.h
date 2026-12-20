@@ -189,7 +189,7 @@ int menu_set_net_config(menu_t *m, const char *scan_host, int scan_port,
 /* Lấy con trỏ tới vườn đang được chọn làm việc (NULL nếu chưa có). */
 garden_t *menu_current_garden(menu_t *m);
 
-/* Chạy menu con "1. Quản lý vườn". */
+/* Chạy màn hình Quản lý vườn. Mục 6 mở menu của vườn đã chọn. */
 int menu_manage_gardens(menu_t *m);
 
 /* Chạy mục "2. Quét thiết bị" và thêm thiết bị được chọn vào vườn hiện tại. */
@@ -197,7 +197,7 @@ int menu_scan_and_add(menu_t *m);
 
 /*
  * Kết nối tới thiết bị d trong vườn g bằng mật khẩu đọc từ m->in.
- * Khi thành công (100 OK), lưu token vào thiết bị và ghi gardens.txt (không lưu mật khẩu).
+ * Khi thành công (100 OK), lưu token trong cấu hình vườn, không lưu mật khẩu.
  * Trả về PROTO_OK (100), mã lỗi giao thức (200, 205, 206...) hoặc -1 nếu lỗi mạng/EOF.
  */
 int menu_connect_device(menu_t *m, garden_t *g, garden_device_t *d);
